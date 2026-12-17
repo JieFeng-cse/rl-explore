@@ -1,0 +1,303 @@
+{
+  "arm0_heuristic_ref__dmc_humanoid_walk__s0": [
+    "[amhc_abl_arm0_heuristic_ref | dmc_humanoid_walk      | s0] step=      0 IQM=     1.0 Mean=     1.3 Q=   0.0 w=[0.00,0.00,0.00,0.00] b1= 0.00 ep=+0.00 t=  9.4s",
+    "[amhc_abl_arm0_heuristic_ref | dmc_humanoid_walk      | s0] step=  25000 IQM=     1.7 Mean=     1.7 Q=  -0.1 w=[0.31,0.23,0.00,0.46] b1= 0.00 ep=-0.15 t=128.2s",
+    "[amhc_abl_arm0_heuristic_ref | dmc_humanoid_walk      | s0] step=  50000 IQM=     2.1 Mean=     2.1 Q=   0.0 w=[0.31,0.23,0.00,0.46] b1= 0.00 ep=-0.15 t=254.4s",
+    "[amhc_abl_arm0_heuristic_ref | dmc_humanoid_walk      | s0] step=  75000 IQM=     2.0 Mean=     2.2 Q=   0.0 w=[0.34,0.18,0.00,0.48] b1= 0.00 ep=-0.15 t=380.6s",
+    "[amhc_abl_arm0_heuristic_ref | dmc_humanoid_walk      | s0] step= 100000 IQM=     2.1 Mean=     2.2 Q=   0.0 w=[0.41,0.20,0.00,0.39] b1= 0.00 ep=-0.15 t=506.6s",
+    "[amhc_abl_arm0_heuristic_ref | dmc_humanoid_walk      | s0] step= 125000 IQM=     2.0 Mean=     2.1 Q=   0.0 w=[0.42,0.20,0.00,0.38] b1= 0.00 ep=-0.15 t=630.4s",
+    "[amhc_abl_arm0_heuristic_ref | dmc_humanoid_walk      | s0] step= 150000 IQM=     2.2 Mean=     2.4 Q=   0.0 w=[0.45,0.21,0.00,0.34] b1= 0.00 ep=-0.15 t=754.7s",
+    "[amhc_abl_arm0_heuristic_ref | dmc_humanoid_walk      | s0] step= 175000 IQM=     2.4 Mean=     2.4 Q=  -0.0 w=[0.43,0.21,0.00,0.37] b1= 0.00 ep=-0.15 t=878.2s",
+    "[amhc_abl_arm0_heuristic_ref | dmc_humanoid_walk      | s0] step= 200000 IQM=     2.5 Mean=     2.3 Q=   0.0 w=[0.41,0.19,0.00,0.39] b1= 0.00 ep=-0.15 t=1001.2s"
+  ],
+  "arm0_heuristic_ref__dmc_humanoid_walk__s1": [
+    "[amhc_abl_arm0_heuristic_ref | dmc_humanoid_walk      | s1] step=      0 IQM=     1.0 Mean=     1.3 Q=   0.0 w=[0.00,0.00,0.00,0.00] b1= 0.00 ep=+0.00 t= 10.5s",
+    "[amhc_abl_arm0_heuristic_ref | dmc_humanoid_walk      | s1] step=  25000 IQM=     1.4 Mean=     1.7 Q=  -0.1 w=[0.31,0.23,0.00,0.46] b1= 0.00 ep=-0.15 t=130.6s",
+    "[amhc_abl_arm0_heuristic_ref | dmc_humanoid_walk      | s1] step=  50000 IQM=     1.5 Mean=     2.0 Q=   0.0 w=[0.31,0.22,0.00,0.47] b1= 0.00 ep=-0.15 t=260.3s",
+    "[amhc_abl_arm0_heuristic_ref | dmc_humanoid_walk      | s1] step=  75000 IQM=     1.7 Mean=     2.1 Q=   0.0 w=[0.35,0.18,0.00,0.47] b1= 0.00 ep=-0.15 t=389.5s",
+    "[amhc_abl_arm0_heuristic_ref | dmc_humanoid_walk      | s1] step= 100000 IQM=     2.1 Mean=     2.4 Q=   0.0 w=[0.39,0.19,0.00,0.42] b1= 0.00 ep=-0.15 t=518.7s",
+    "[amhc_abl_arm0_heuristic_ref | dmc_humanoid_walk      | s1] step= 125000 IQM=     2.2 Mean=     2.2 Q=   0.0 w=[0.42,0.19,0.00,0.39] b1= 0.00 ep=-0.15 t=647.0s",
+    "[amhc_abl_arm0_heuristic_ref | dmc_humanoid_walk      | s1] step= 150000 IQM=     2.0 Mean=     2.1 Q=   0.0 w=[0.39,0.19,0.00,0.43] b1= 0.00 ep=-0.15 t=775.3s",
+    "[amhc_abl_arm0_heuristic_ref | dmc_humanoid_walk      | s1] step= 175000 IQM=     2.0 Mean=     2.1 Q=   0.0 w=[0.43,0.20,0.00,0.38] b1= 0.00 ep=-0.15 t=902.2s",
+    "[amhc_abl_arm0_heuristic_ref | dmc_humanoid_walk      | s1] step= 200000 IQM=     2.3 Mean=     2.7 Q=   0.0 w=[0.41,0.19,0.00,0.40] b1= 0.00 ep=-0.15 t=1027.7s"
+  ],
+  "arm0_heuristic_ref__humanoid__s0": [
+    "[amhc_abl_arm0_heuristic_ref | humanoid               | s0] step=      0 IQM=   245.2 Mean=   246.5 Q=   0.0 w=[0.00,0.00,0.00,0.00] b1= 0.00 ep=+0.00 t=  0.6s",
+    "[amhc_abl_arm0_heuristic_ref | humanoid               | s0] step=  25000 IQM=   567.3 Mean=   579.9 Q= 171.7 w=[0.56,0.24,0.00,0.19] b1= 0.00 ep=-0.15 t= 91.6s",
+    "[amhc_abl_arm0_heuristic_ref | humanoid               | s0] step=  50000 IQM=   604.3 Mean=   640.4 Q= 207.5 w=[0.53,0.25,0.00,0.22] b1= 0.00 ep=-0.15 t=209.4s",
+    "[amhc_abl_arm0_heuristic_ref | humanoid               | s0] step=  75000 IQM=   921.4 Mean=   924.5 Q= 252.5 w=[0.53,0.25,0.00,0.22] b1= 0.00 ep=-0.15 t=328.3s",
+    "[amhc_abl_arm0_heuristic_ref | humanoid               | s0] step= 100000 IQM=   952.8 Mean=  1042.9 Q= 296.5 w=[0.49,0.23,0.00,0.28] b1= 0.00 ep=-0.15 t=447.2s",
+    "[amhc_abl_arm0_heuristic_ref | humanoid               | s0] step= 125000 IQM=  5514.3 Mean=  5513.3 Q= 375.4 w=[0.46,0.22,0.00,0.32] b1= 0.00 ep=-0.15 t=573.3s",
+    "[amhc_abl_arm0_heuristic_ref | humanoid               | s0] step= 150000 IQM=  5850.9 Mean=  5348.9 Q= 465.2 w=[0.46,0.22,0.00,0.31] b1= 0.00 ep=-0.15 t=697.6s",
+    "[amhc_abl_arm0_heuristic_ref | humanoid               | s0] step= 175000 IQM=  6160.9 Mean=  6161.1 Q= 472.8 w=[0.46,0.22,0.00,0.31] b1= 0.00 ep=-0.15 t=822.2s",
+    "[amhc_abl_arm0_heuristic_ref | humanoid               | s0] step= 200000 IQM=  6412.5 Mean=  6410.9 Q= 495.5 w=[0.44,0.22,0.00,0.34] b1= 0.00 ep=-0.15 t=947.6s"
+  ],
+  "arm0_heuristic_ref__humanoid__s1": [
+    "[amhc_abl_arm0_heuristic_ref | humanoid               | s1] step=      0 IQM=   137.4 Mean=   138.6 Q=   0.0 w=[0.00,0.00,0.00,0.00] b1= 0.00 ep=+0.00 t=  0.3s",
+    "[amhc_abl_arm0_heuristic_ref | humanoid               | s1] step=  25000 IQM=   366.7 Mean=   343.6 Q= 158.9 w=[0.59,0.25,0.00,0.15] b1= 0.00 ep=-0.15 t= 93.4s",
+    "[amhc_abl_arm0_heuristic_ref | humanoid               | s1] step=  50000 IQM=   677.6 Mean=   694.2 Q= 197.2 w=[0.54,0.26,0.00,0.20] b1= 0.00 ep=-0.15 t=214.6s",
+    "[amhc_abl_arm0_heuristic_ref | humanoid               | s1] step=  75000 IQM=   850.2 Mean=   861.1 Q= 222.4 w=[0.54,0.24,0.00,0.23] b1= 0.00 ep=-0.15 t=337.7s",
+    "[amhc_abl_arm0_heuristic_ref | humanoid               | s1] step= 100000 IQM=   934.2 Mean=   930.6 Q= 261.9 w=[0.52,0.24,0.00,0.23] b1= 0.00 ep=-0.15 t=460.6s",
+    "[amhc_abl_arm0_heuristic_ref | humanoid               | s1] step= 125000 IQM=  1231.2 Mean=  1324.6 Q= 302.3 w=[0.52,0.23,0.00,0.24] b1= 0.00 ep=-0.15 t=586.1s",
+    "[amhc_abl_arm0_heuristic_ref | humanoid               | s1] step= 150000 IQM=  2325.2 Mean=  2578.5 Q= 349.0 w=[0.49,0.23,0.00,0.27] b1= 0.00 ep=-0.15 t=711.4s",
+    "[amhc_abl_arm0_heuristic_ref | humanoid               | s1] step= 175000 IQM=  5050.5 Mean=  4457.5 Q= 391.1 w=[0.48,0.23,0.00,0.30] b1= 0.00 ep=-0.15 t=840.0s",
+    "[amhc_abl_arm0_heuristic_ref | humanoid               | s1] step= 200000 IQM=  5620.1 Mean=  5210.5 Q= 439.7 w=[0.47,0.22,0.00,0.31] b1= 0.00 ep=-0.15 t=969.4s"
+  ],
+  "arm0_heuristic_ref__mw_drawer_open__s0": [
+    "[amhc_abl_arm0_heuristic_ref | mw_drawer_open         | s0] step=      0 IQM=   561.0 Mean=   558.5 succ=  0.0% Q=   0.0 w=[0.00,0.00,0.00,0.00] b1= 0.00 ep=+0.00 t=  3.6s",
+    "[amhc_abl_arm0_heuristic_ref | mw_drawer_open         | s0] step=  25000 IQM=  2541.7 Mean=  2522.8 succ=  0.0% Q= 355.5 w=[0.35,0.19,0.00,0.46] b1= 0.00 ep=-0.15 t=109.0s",
+    "[amhc_abl_arm0_heuristic_ref | mw_drawer_open         | s0] step=  50000 IQM=  2652.4 Mean=  2650.7 succ=  0.0% Q= 497.7 w=[0.41,0.19,0.00,0.40] b1= 0.00 ep=-0.15 t=228.0s",
+    "[amhc_abl_arm0_heuristic_ref | mw_drawer_open         | s0] step=  75000 IQM=  2651.8 Mean=  2653.3 succ=  0.0% Q= 526.1 w=[0.51,0.20,0.00,0.29] b1= 0.00 ep=-0.15 t=347.4s",
+    "[amhc_abl_arm0_heuristic_ref | mw_drawer_open         | s0] step= 100000 IQM=  2658.7 Mean=  2660.8 succ=  0.0% Q= 531.5 w=[0.52,0.21,0.00,0.27] b1= 0.00 ep=-0.15 t=466.4s",
+    "[amhc_abl_arm0_heuristic_ref | mw_drawer_open         | s0] step= 125000 IQM=  2657.2 Mean=  2660.3 succ=  0.0% Q= 536.4 w=[0.52,0.21,0.00,0.27] b1= 0.00 ep=-0.15 t=583.6s",
+    "[amhc_abl_arm0_heuristic_ref | mw_drawer_open         | s0] step= 150000 IQM=  2661.0 Mean=  2663.0 succ=  0.0% Q= 540.7 w=[0.52,0.21,0.00,0.27] b1= 0.00 ep=-0.15 t=700.9s",
+    "[amhc_abl_arm0_heuristic_ref | mw_drawer_open         | s0] step= 175000 IQM=  2661.9 Mean=  2663.3 succ=  0.0% Q= 537.2 w=[0.53,0.20,0.00,0.27] b1= 0.00 ep=-0.15 t=819.6s",
+    "[amhc_abl_arm0_heuristic_ref | mw_drawer_open         | s0] step= 200000 IQM=  2663.0 Mean=  2664.9 succ=  0.0% Q= 542.6 w=[0.52,0.21,0.00,0.26] b1= 0.00 ep=-0.15 t=939.5s"
+  ],
+  "arm0_heuristic_ref__mw_drawer_open__s1": [
+    "[amhc_abl_arm0_heuristic_ref | mw_drawer_open         | s1] step=      0 IQM=   469.1 Mean=   476.1 succ=  0.0% Q=   0.0 w=[0.00,0.00,0.00,0.00] b1= 0.00 ep=+0.00 t=  3.6s",
+    "[amhc_abl_arm0_heuristic_ref | mw_drawer_open         | s1] step=  25000 IQM=  1607.0 Mean=  1543.7 succ=  0.0% Q= 181.1 w=[0.38,0.21,0.00,0.41] b1= 0.00 ep=-0.15 t=107.7s",
+    "[amhc_abl_arm0_heuristic_ref | mw_drawer_open         | s1] step=  50000 IQM=  2451.7 Mean=  2419.7 succ=  0.0% Q= 365.2 w=[0.38,0.20,0.00,0.42] b1= 0.00 ep=-0.15 t=231.5s",
+    "[amhc_abl_arm0_heuristic_ref | mw_drawer_open         | s1] step=  75000 IQM=  2643.2 Mean=  2648.7 succ=  0.0% Q= 480.3 w=[0.43,0.20,0.00,0.37] b1= 0.00 ep=-0.15 t=354.0s",
+    "[amhc_abl_arm0_heuristic_ref | mw_drawer_open         | s1] step= 100000 IQM=  2658.4 Mean=  2664.6 succ=  0.0% Q= 510.7 w=[0.48,0.22,0.00,0.31] b1= 0.00 ep=-0.15 t=477.0s",
+    "[amhc_abl_arm0_heuristic_ref | mw_drawer_open         | s1] step= 125000 IQM=  2655.2 Mean=  2677.2 succ=  0.0% Q= 520.4 w=[0.50,0.22,0.00,0.28] b1= 0.00 ep=-0.15 t=599.0s",
+    "[amhc_abl_arm0_heuristic_ref | mw_drawer_open         | s1] step= 150000 IQM=  2657.8 Mean=  2679.0 succ=  0.0% Q= 521.8 w=[0.51,0.22,0.00,0.26] b1= 0.00 ep=-0.15 t=721.0s",
+    "[amhc_abl_arm0_heuristic_ref | mw_drawer_open         | s1] step= 175000 IQM=  2659.5 Mean=  2682.3 succ=  0.0% Q= 534.7 w=[0.51,0.22,0.00,0.27] b1= 0.00 ep=-0.15 t=842.2s",
+    "[amhc_abl_arm0_heuristic_ref | mw_drawer_open         | s1] step= 200000 IQM=  2659.3 Mean=  2685.9 succ=  0.0% Q= 537.7 w=[0.51,0.22,0.00,0.27] b1= 0.00 ep=-0.15 t=965.3s"
+  ],
+  "arm0_heuristic_ref__mw_peg_insert__s0": [
+    "[amhc_abl_arm0_heuristic_ref | mw_peg_insert          | s0] step=      0 IQM=     7.6 Mean=     7.7 succ=  0.0% Q=   0.0 w=[0.00,0.00,0.00,0.00] b1= 0.00 ep=+0.00 t=  5.6s",
+    "[amhc_abl_arm0_heuristic_ref | mw_peg_insert          | s0] step=  25000 IQM=    12.0 Mean=    85.2 succ=  0.0% Q=   5.0 w=[0.36,0.19,0.00,0.45] b1= 0.00 ep=-0.15 t=119.7s",
+    "[amhc_abl_arm0_heuristic_ref | mw_peg_insert          | s0] step=  50000 IQM=    24.3 Mean=    30.3 succ=  0.0% Q=   9.8 w=[0.45,0.22,0.00,0.33] b1= 0.00 ep=-0.15 t=241.6s",
+    "[amhc_abl_arm0_heuristic_ref | mw_peg_insert          | s0] step=  75000 IQM=    15.1 Mean=    99.4 succ=  0.0% Q=  10.7 w=[0.49,0.20,0.00,0.31] b1= 0.00 ep=-0.15 t=363.0s",
+    "[amhc_abl_arm0_heuristic_ref | mw_peg_insert          | s0] step= 100000 IQM=    42.4 Mean=   251.2 succ=  0.0% Q=  25.3 w=[0.46,0.21,0.00,0.33] b1= 0.00 ep=-0.15 t=484.1s",
+    "[amhc_abl_arm0_heuristic_ref | mw_peg_insert          | s0] step= 125000 IQM=    70.4 Mean=   388.6 succ=  6.2% Q=  47.2 w=[0.45,0.21,0.00,0.34] b1= 0.00 ep=-0.15 t=603.1s",
+    "[amhc_abl_arm0_heuristic_ref | mw_peg_insert          | s0] step= 150000 IQM=   371.8 Mean=   678.3 succ=  0.0% Q= 140.5 w=[0.45,0.22,0.00,0.32] b1= 0.00 ep=-0.15 t=722.7s",
+    "[amhc_abl_arm0_heuristic_ref | mw_peg_insert          | s0] step= 175000 IQM=   453.2 Mean=   798.1 succ= 25.0% Q= 187.7 w=[0.45,0.21,0.00,0.33] b1= 0.00 ep=-0.15 t=840.9s",
+    "[amhc_abl_arm0_heuristic_ref | mw_peg_insert          | s0] step= 200000 IQM=   931.2 Mean=  1230.9 succ= 12.5% Q= 173.9 w=[0.44,0.21,0.00,0.35] b1= 0.00 ep=-0.15 t=959.1s"
+  ],
+  "arm0_heuristic_ref__mw_peg_insert__s1": [
+    "[amhc_abl_arm0_heuristic_ref | mw_peg_insert          | s1] step=      0 IQM=     6.7 Mean=     7.3 succ=  0.0% Q=   0.0 w=[0.00,0.00,0.00,0.00] b1= 0.00 ep=+0.00 t=  5.1s",
+    "[amhc_abl_arm0_heuristic_ref | mw_peg_insert          | s1] step=  25000 IQM=    11.5 Mean=    12.5 succ=  0.0% Q=   4.6 w=[0.37,0.20,0.00,0.43] b1= 0.00 ep=-0.15 t=119.7s",
+    "[amhc_abl_arm0_heuristic_ref | mw_peg_insert          | s1] step=  50000 IQM=    12.1 Mean=    12.9 succ=  0.0% Q=   7.2 w=[0.48,0.21,0.00,0.32] b1= 0.00 ep=-0.15 t=245.0s",
+    "[amhc_abl_arm0_heuristic_ref | mw_peg_insert          | s1] step=  75000 IQM=    19.3 Mean=    51.9 succ=  0.0% Q=  15.6 w=[0.46,0.21,0.00,0.33] b1= 0.00 ep=-0.15 t=369.6s",
+    "[amhc_abl_arm0_heuristic_ref | mw_peg_insert          | s1] step= 100000 IQM=   283.4 Mean=   306.1 succ=  0.0% Q=  33.2 w=[0.45,0.21,0.00,0.34] b1= 0.00 ep=-0.15 t=494.3s",
+    "[amhc_abl_arm0_heuristic_ref | mw_peg_insert          | s1] step= 125000 IQM=  1091.2 Mean=  1186.9 succ=  0.0% Q=  88.5 w=[0.46,0.22,0.00,0.33] b1= 0.00 ep=-0.15 t=617.9s",
+    "[amhc_abl_arm0_heuristic_ref | mw_peg_insert          | s1] step= 150000 IQM=  1045.2 Mean=  1265.3 succ= 12.5% Q= 212.9 w=[0.44,0.22,0.00,0.35] b1= 0.00 ep=-0.15 t=741.9s",
+    "[amhc_abl_arm0_heuristic_ref | mw_peg_insert          | s1] step= 175000 IQM=  1728.0 Mean=  2019.7 succ= 25.0% Q= 263.6 w=[0.45,0.21,0.00,0.34] b1= 0.00 ep=-0.15 t=864.5s",
+    "[amhc_abl_arm0_heuristic_ref | mw_peg_insert          | s1] step= 200000 IQM=  1769.5 Mean=  1979.7 succ= 31.2% Q= 285.9 w=[0.46,0.21,0.00,0.33] b1= 0.00 ep=-0.15 t=985.9s"
+  ],
+  "arm1_learned_horizon_cv__dmc_humanoid_walk__s0": [
+    "[amhc_abl_arm1_learned_horizon_cv | dmc_humanoid_walk      | s0] step=      0 IQM=     1.0 Mean=     1.2 Q=   0.0 w=[0.00,0.00,0.00,0.00] b1= 0.00 ep=+0.00 t=  9.5s",
+    "[amhc_abl_arm1_learned_horizon_cv | dmc_humanoid_walk      | s0] step=  25000 IQM=     1.7 Mean=     1.7 Q=  -0.1 w=[0.31,0.19,0.23,0.27] b1= 0.02 ep=-0.15 t=140.1s",
+    "[amhc_abl_arm1_learned_horizon_cv | dmc_humanoid_walk      | s0] step=  50000 IQM=     2.0 Mean=     1.9 Q=   0.0 w=[0.34,0.22,0.22,0.22] b1= 0.01 ep=-0.15 t=283.0s",
+    "[amhc_abl_arm1_learned_horizon_cv | dmc_humanoid_walk      | s0] step=  75000 IQM=     2.2 Mean=     2.2 Q=   0.0 w=[0.37,0.22,0.21,0.20] b1= 0.00 ep=-0.15 t=425.8s",
+    "[amhc_abl_arm1_learned_horizon_cv | dmc_humanoid_walk      | s0] step= 100000 IQM=     2.2 Mean=     2.2 Q=   0.0 w=[0.38,0.22,0.20,0.19] b1= 0.01 ep=-0.15 t=567.9s",
+    "[amhc_abl_arm1_learned_horizon_cv | dmc_humanoid_walk      | s0] step= 125000 IQM=     2.2 Mean=     2.3 Q=   0.0 w=[0.39,0.23,0.19,0.19] b1= 0.00 ep=-0.15 t=708.3s",
+    "[amhc_abl_arm1_learned_horizon_cv | dmc_humanoid_walk      | s0] step= 150000 IQM=     2.1 Mean=     2.3 Q=   0.0 w=[0.47,0.21,0.17,0.16] b1= 0.00 ep=-0.15 t=850.5s",
+    "[amhc_abl_arm1_learned_horizon_cv | dmc_humanoid_walk      | s0] step= 175000 IQM=     2.2 Mean=     2.3 Q=   0.0 w=[0.48,0.19,0.16,0.16] b1= 0.00 ep=-0.15 t=989.4s"
+  ],
+  "arm1_learned_horizon_cv__dmc_humanoid_walk__s1": [
+    "[amhc_abl_arm1_learned_horizon_cv | dmc_humanoid_walk      | s1] step=      0 IQM=     1.0 Mean=     1.1 Q=   0.0 w=[0.00,0.00,0.00,0.00] b1= 0.00 ep=+0.00 t=  9.7s",
+    "[amhc_abl_arm1_learned_horizon_cv | dmc_humanoid_walk      | s1] step=  25000 IQM=     1.2 Mean=     1.5 Q=   0.0 w=[0.40,0.19,0.19,0.21] b1= 0.02 ep=-0.15 t=139.2s",
+    "[amhc_abl_arm1_learned_horizon_cv | dmc_humanoid_walk      | s1] step=  50000 IQM=     1.5 Mean=     1.6 Q=   0.0 w=[0.36,0.21,0.21,0.21] b1= 0.00 ep=-0.15 t=281.2s",
+    "[amhc_abl_arm1_learned_horizon_cv | dmc_humanoid_walk      | s1] step=  75000 IQM=     1.5 Mean=     1.6 Q=   0.0 w=[0.37,0.23,0.21,0.19] b1= 0.00 ep=-0.15 t=423.0s",
+    "[amhc_abl_arm1_learned_horizon_cv | dmc_humanoid_walk      | s1] step= 100000 IQM=     1.8 Mean=     2.0 Q=   0.0 w=[0.39,0.22,0.19,0.19] b1= 0.00 ep=-0.15 t=564.3s",
+    "[amhc_abl_arm1_learned_horizon_cv | dmc_humanoid_walk      | s1] step= 125000 IQM=     2.1 Mean=     2.2 Q=   0.0 w=[0.42,0.22,0.18,0.18] b1= 0.00 ep=-0.15 t=705.8s",
+    "[amhc_abl_arm1_learned_horizon_cv | dmc_humanoid_walk      | s1] step= 150000 IQM=     2.0 Mean=     2.2 Q=   0.0 w=[0.41,0.23,0.18,0.18] b1= 0.00 ep=-0.15 t=845.5s",
+    "[amhc_abl_arm1_learned_horizon_cv | dmc_humanoid_walk      | s1] step= 175000 IQM=     2.2 Mean=     2.5 Q=   0.0 w=[0.44,0.22,0.18,0.17] b1= 0.00 ep=-0.15 t=983.6s"
+  ],
+  "arm1_learned_horizon_cv__humanoid__s0": [
+    "[amhc_abl_arm1_learned_horizon_cv | humanoid               | s0] step=      0 IQM=   125.8 Mean=   129.3 Q=   0.0 w=[0.00,0.00,0.00,0.00] b1= 0.00 ep=+0.00 t=  0.3s",
+    "[amhc_abl_arm1_learned_horizon_cv | humanoid               | s0] step=  25000 IQM=   490.7 Mean=   490.2 Q= 135.1 w=[0.26,0.19,0.27,0.28] b1= 0.01 ep=-0.15 t=105.1s",
+    "[amhc_abl_arm1_learned_horizon_cv | humanoid               | s0] step=  50000 IQM=   649.2 Mean=   673.7 Q= 187.5 w=[0.27,0.21,0.26,0.26] b1= 0.01 ep=-0.15 t=240.3s",
+    "[amhc_abl_arm1_learned_horizon_cv | humanoid               | s0] step=  75000 IQM=   855.8 Mean=   881.3 Q= 213.1 w=[0.30,0.22,0.25,0.23] b1= 0.01 ep=-0.15 t=375.4s",
+    "[amhc_abl_arm1_learned_horizon_cv | humanoid               | s0] step= 100000 IQM=  1204.6 Mean=  1380.6 Q= 263.4 w=[0.32,0.21,0.24,0.22] b1= 0.01 ep=-0.15 t=512.8s",
+    "[amhc_abl_arm1_learned_horizon_cv | humanoid               | s0] step= 125000 IQM=  3614.9 Mean=  3294.3 Q= 342.8 w=[0.35,0.23,0.22,0.21] b1= 0.01 ep=-0.15 t=653.9s",
+    "[amhc_abl_arm1_learned_horizon_cv | humanoid               | s0] step= 150000 IQM=  2054.6 Mean=  2558.1 Q= 378.8 w=[0.37,0.23,0.21,0.19] b1= 0.01 ep=-0.15 t=791.8s",
+    "[amhc_abl_arm1_learned_horizon_cv | humanoid               | s0] step= 175000 IQM=  5473.7 Mean=  5478.5 Q= 393.0 w=[0.37,0.22,0.21,0.20] b1= 0.01 ep=-0.15 t=933.9s"
+  ],
+  "arm1_learned_horizon_cv__humanoid__s1": [
+    "[amhc_abl_arm1_learned_horizon_cv | humanoid               | s1] step=      0 IQM=   256.0 Mean=   258.6 Q=   0.0 w=[0.00,0.00,0.00,0.00] b1= 0.00 ep=+0.00 t=  0.5s",
+    "[amhc_abl_arm1_learned_horizon_cv | humanoid               | s1] step=  25000 IQM=   487.6 Mean=   534.0 Q= 119.4 w=[0.26,0.19,0.25,0.30] b1= 0.01 ep=-0.15 t=102.1s",
+    "[amhc_abl_arm1_learned_horizon_cv | humanoid               | s1] step=  50000 IQM=   687.6 Mean=   679.5 Q= 193.5 w=[0.30,0.22,0.24,0.24] b1= 0.01 ep=-0.15 t=236.6s",
+    "[amhc_abl_arm1_learned_horizon_cv | humanoid               | s1] step=  75000 IQM=   829.3 Mean=   817.9 Q= 220.9 w=[0.31,0.23,0.24,0.22] b1= 0.01 ep=-0.15 t=372.4s",
+    "[amhc_abl_arm1_learned_horizon_cv | humanoid               | s1] step= 100000 IQM=   967.2 Mean=  1019.4 Q= 255.0 w=[0.34,0.23,0.23,0.21] b1= 0.01 ep=-0.15 t=510.0s",
+    "[amhc_abl_arm1_learned_horizon_cv | humanoid               | s1] step= 125000 IQM=  1196.3 Mean=  1267.2 Q= 264.0 w=[0.35,0.22,0.22,0.20] b1= 0.00 ep=-0.15 t=646.9s",
+    "[amhc_abl_arm1_learned_horizon_cv | humanoid               | s1] step= 150000 IQM=  4397.2 Mean=  3983.3 Q= 323.5 w=[0.36,0.22,0.21,0.20] b1= 0.01 ep=-0.15 t=787.0s",
+    "[amhc_abl_arm1_learned_horizon_cv | humanoid               | s1] step= 175000 IQM=  5528.0 Mean=  5529.4 Q= 362.5 w=[0.37,0.23,0.21,0.19] b1= 0.01 ep=-0.15 t=928.3s"
+  ],
+  "arm1_learned_horizon_cv__mw_drawer_open__s0": [
+    "[amhc_abl_arm1_learned_horizon_cv | mw_drawer_open         | s0] step=      0 IQM=   463.4 Mean=   467.3 succ=  0.0% Q=   0.0 w=[0.00,0.00,0.00,0.00] b1= 0.00 ep=+0.00 t=  3.7s",
+    "[amhc_abl_arm1_learned_horizon_cv | mw_drawer_open         | s0] step=  25000 IQM=  2540.0 Mean=  2543.5 succ=  0.0% Q= 282.5 w=[0.34,0.13,0.26,0.26] b1= 0.01 ep=-0.15 t=119.1s",
+    "[amhc_abl_arm1_learned_horizon_cv | mw_drawer_open         | s0] step=  50000 IQM=  2646.0 Mean=  2646.3 succ=  0.0% Q= 482.5 w=[0.74,0.13,0.07,0.06] b1= 0.00 ep=-0.15 t=255.2s",
+    "[amhc_abl_arm1_learned_horizon_cv | mw_drawer_open         | s0] step=  75000 IQM=  2645.6 Mean=  2646.1 succ=  0.0% Q= 506.1 w=[0.76,0.12,0.07,0.05] b1= 0.00 ep=-0.15 t=391.4s",
+    "[amhc_abl_arm1_learned_horizon_cv | mw_drawer_open         | s0] step= 100000 IQM=  2657.8 Mean=  2659.8 succ=  0.0% Q= 526.2 w=[0.74,0.13,0.07,0.06] b1= 0.00 ep=-0.15 t=526.8s",
+    "[amhc_abl_arm1_learned_horizon_cv | mw_drawer_open         | s0] step= 125000 IQM=  2657.4 Mean=  2660.6 succ=  0.0% Q= 537.3 w=[0.41,0.22,0.19,0.19] b1= 0.00 ep=-0.15 t=660.7s",
+    "[amhc_abl_arm1_learned_horizon_cv | mw_drawer_open         | s0] step= 150000 IQM=  2654.6 Mean=  2658.4 succ=  0.0% Q= 538.7 w=[0.42,0.21,0.18,0.18] b1= 0.00 ep=-0.15 t=796.0s",
+    "[amhc_abl_arm1_learned_horizon_cv | mw_drawer_open         | s0] step= 175000 IQM=  2656.8 Mean=  2659.4 succ=  0.0% Q= 527.2 w=[0.42,0.20,0.19,0.20] b1= 0.00 ep=-0.15 t=931.7s"
+  ],
+  "arm1_learned_horizon_cv__mw_drawer_open__s1": [
+    "[amhc_abl_arm1_learned_horizon_cv | mw_drawer_open         | s1] step=      0 IQM=   577.1 Mean=   581.6 succ=  0.0% Q=   0.0 w=[0.00,0.00,0.00,0.00] b1= 0.00 ep=+0.00 t=  4.3s",
+    "[amhc_abl_arm1_learned_horizon_cv | mw_drawer_open         | s1] step=  25000 IQM=  2627.1 Mean=  2660.3 succ=  6.2% Q= 324.9 w=[0.30,0.12,0.28,0.29] b1= 0.01 ep=-0.15 t=118.5s",
+    "[amhc_abl_arm1_learned_horizon_cv | mw_drawer_open         | s1] step=  50000 IQM=  4211.7 Mean=  3982.5 succ= 87.5% Q= 582.7 w=[0.65,0.13,0.12,0.10] b1= 0.01 ep=-0.15 t=253.8s",
+    "[amhc_abl_arm1_learned_horizon_cv | mw_drawer_open         | s1] step=  75000 IQM=  4698.3 Mean=  4686.0 succ=100.0% Q= 782.6 w=[0.70,0.13,0.09,0.08] b1= 0.00 ep=-0.15 t=389.1s",
+    "[amhc_abl_arm1_learned_horizon_cv | mw_drawer_open         | s1] step= 100000 IQM=  4765.8 Mean=  4689.8 succ=100.0% Q= 860.2 w=[0.75,0.12,0.07,0.06] b1= 0.00 ep=-0.15 t=523.8s",
+    "[amhc_abl_arm1_learned_horizon_cv | mw_drawer_open         | s1] step= 125000 IQM=  4761.2 Mean=  4757.3 succ=100.0% Q= 905.0 w=[0.58,0.19,0.13,0.10] b1= 0.00 ep=-0.15 t=658.8s",
+    "[amhc_abl_arm1_learned_horizon_cv | mw_drawer_open         | s1] step= 150000 IQM=  4764.4 Mean=  4766.0 succ=100.0% Q= 909.9 w=[0.44,0.21,0.17,0.17] b1= 0.00 ep=-0.15 t=792.1s",
+    "[amhc_abl_arm1_learned_horizon_cv | mw_drawer_open         | s1] step= 175000 IQM=  4769.1 Mean=  4759.5 succ=100.0% Q= 952.4 w=[0.45,0.21,0.18,0.16] b1= 0.00 ep=-0.15 t=926.7s"
+  ],
+  "arm1_learned_horizon_cv__mw_peg_insert__s0": [
+    "[amhc_abl_arm1_learned_horizon_cv | mw_peg_insert          | s0] step=      0 IQM=     9.7 Mean=    10.5 succ=  0.0% Q=   0.0 w=[0.00,0.00,0.00,0.00] b1= 0.00 ep=+0.00 t=  5.2s",
+    "[amhc_abl_arm1_learned_horizon_cv | mw_peg_insert          | s0] step=  25000 IQM=    13.4 Mean=    15.3 succ=  0.0% Q=   3.2 w=[0.55,0.14,0.16,0.15] b1= 0.01 ep=-0.15 t=129.7s",
+    "[amhc_abl_arm1_learned_horizon_cv | mw_peg_insert          | s0] step=  50000 IQM=    12.0 Mean=    18.3 succ=  0.0% Q=   6.0 w=[0.51,0.13,0.18,0.18] b1= 0.01 ep=-0.15 t=267.9s",
+    "[amhc_abl_arm1_learned_horizon_cv | mw_peg_insert          | s0] step=  75000 IQM=    14.1 Mean=    21.2 succ=  0.0% Q=  11.6 w=[0.52,0.13,0.18,0.17] b1= 0.02 ep=-0.15 t=405.9s",
+    "[amhc_abl_arm1_learned_horizon_cv | mw_peg_insert          | s0] step= 100000 IQM=   117.2 Mean=   273.2 succ=  0.0% Q=  33.4 w=[0.55,0.13,0.17,0.16] b1= 0.01 ep=-0.15 t=543.2s",
+    "[amhc_abl_arm1_learned_horizon_cv | mw_peg_insert          | s0] step= 125000 IQM=   119.1 Mean=   313.3 succ=  0.0% Q=  54.7 w=[0.51,0.13,0.19,0.17] b1= 0.01 ep=-0.15 t=679.4s",
+    "[amhc_abl_arm1_learned_horizon_cv | mw_peg_insert          | s0] step= 150000 IQM=  1427.9 Mean=  1344.6 succ=  0.0% Q= 126.2 w=[0.59,0.12,0.15,0.13] b1= 0.00 ep=-0.15 t=816.9s",
+    "[amhc_abl_arm1_learned_horizon_cv | mw_peg_insert          | s0] step= 175000 IQM=   603.4 Mean=  1041.7 succ=  6.2% Q= 207.2 w=[0.56,0.13,0.16,0.15] b1= 0.00 ep=-0.15 t=951.5s"
+  ],
+  "arm1_learned_horizon_cv__mw_peg_insert__s1": [
+    "[amhc_abl_arm1_learned_horizon_cv | mw_peg_insert          | s1] step=      0 IQM=     7.8 Mean=     9.7 succ=  0.0% Q=   0.0 w=[0.00,0.00,0.00,0.00] b1= 0.00 ep=+0.00 t=  5.4s",
+    "[amhc_abl_arm1_learned_horizon_cv | mw_peg_insert          | s1] step=  25000 IQM=    12.7 Mean=    15.5 succ=  0.0% Q=   3.2 w=[0.56,0.13,0.15,0.16] b1= 0.56 ep=-0.15 t=130.3s",
+    "[amhc_abl_arm1_learned_horizon_cv | mw_peg_insert          | s1] step=  50000 IQM=    23.8 Mean=    97.0 succ=  0.0% Q=   7.3 w=[0.56,0.12,0.16,0.16] b1= 0.00 ep=-0.15 t=268.4s",
+    "[amhc_abl_arm1_learned_horizon_cv | mw_peg_insert          | s1] step=  75000 IQM=   889.3 Mean=  1030.0 succ=  0.0% Q=  41.6 w=[0.47,0.13,0.21,0.19] b1= 0.01 ep=-0.15 t=405.9s",
+    "[amhc_abl_arm1_learned_horizon_cv | mw_peg_insert          | s1] step= 100000 IQM=   478.6 Mean=   566.5 succ=  0.0% Q=  89.3 w=[0.53,0.13,0.18,0.16] b1= 0.00 ep=-0.15 t=542.7s",
+    "[amhc_abl_arm1_learned_horizon_cv | mw_peg_insert          | s1] step= 125000 IQM=   712.9 Mean=  1070.2 succ= 12.5% Q= 171.6 w=[0.57,0.12,0.16,0.14] b1= 0.00 ep=-0.15 t=680.4s",
+    "[amhc_abl_arm1_learned_horizon_cv | mw_peg_insert          | s1] step= 150000 IQM=  1449.3 Mean=  1857.7 succ= 37.5% Q= 299.0 w=[0.62,0.12,0.14,0.13] b1= 0.00 ep=-0.15 t=817.2s",
+    "[amhc_abl_arm1_learned_horizon_cv | mw_peg_insert          | s1] step= 175000 IQM=  2981.9 Mean=  2647.2 succ= 56.2% Q= 349.8 w=[0.63,0.13,0.13,0.11] b1= 0.00 ep=-0.15 t=952.5s"
+  ],
+  "arm2_shift_equivariant_adv__dmc_humanoid_walk__s0": [
+    "[amhc_abl_arm2_shift_equivariant_adv | dmc_humanoid_walk      | s0] step=      0 IQM=     1.0 Mean=     1.1 Q=   0.0 w=[0.00,0.00,0.00,0.00] b1= 0.00 ep=+0.00 t=  9.6s",
+    "[amhc_abl_arm2_shift_equivariant_adv | dmc_humanoid_walk      | s0] step=  25000 IQM=     1.9 Mean=     1.9 Q=  -0.1 w=[0.31,0.20,0.23,0.27] b1= 0.02 ep=-0.15 t=167.4s",
+    "[amhc_abl_arm2_shift_equivariant_adv | dmc_humanoid_walk      | s0] step=  50000 IQM=     2.1 Mean=     1.9 Q=   0.0 w=[0.34,0.23,0.22,0.22] b1= 0.00 ep=-0.15 t=340.6s",
+    "[amhc_abl_arm2_shift_equivariant_adv | dmc_humanoid_walk      | s0] step=  75000 IQM=     2.2 Mean=     2.0 Q=   0.0 w=[0.36,0.23,0.21,0.20] b1= 0.00 ep=-0.15 t=514.3s",
+    "[amhc_abl_arm2_shift_equivariant_adv | dmc_humanoid_walk      | s0] step= 100000 IQM=     1.9 Mean=     1.9 Q=   0.0 w=[0.39,0.22,0.20,0.19] b1= 0.00 ep=-0.15 t=688.6s",
+    "[amhc_abl_arm2_shift_equivariant_adv | dmc_humanoid_walk      | s0] step= 125000 IQM=     2.1 Mean=     2.1 Q=   0.0 w=[0.40,0.23,0.19,0.18] b1= 0.00 ep=-0.15 t=862.4s",
+    "[amhc_abl_arm2_shift_equivariant_adv | dmc_humanoid_walk      | s0] step= 150000 IQM=     2.4 Mean=     2.5 Q=   0.0 w=[0.77,0.12,0.06,0.05] b1= 0.00 ep=-0.15 t=1034.6s"
+  ],
+  "arm2_shift_equivariant_adv__dmc_humanoid_walk__s1": [
+    "[amhc_abl_arm2_shift_equivariant_adv | dmc_humanoid_walk      | s1] step=      0 IQM=     1.0 Mean=     1.2 Q=   0.0 w=[0.00,0.00,0.00,0.00] b1= 0.00 ep=+0.00 t=  9.3s",
+    "[amhc_abl_arm2_shift_equivariant_adv | dmc_humanoid_walk      | s1] step=  25000 IQM=     1.5 Mean=     1.7 Q=   0.0 w=[0.41,0.21,0.19,0.19] b1= 0.00 ep=-0.15 t=166.0s",
+    "[amhc_abl_arm2_shift_equivariant_adv | dmc_humanoid_walk      | s1] step=  50000 IQM=     1.6 Mean=     1.9 Q=   0.0 w=[0.36,0.22,0.21,0.21] b1= 0.00 ep=-0.15 t=337.4s",
+    "[amhc_abl_arm2_shift_equivariant_adv | dmc_humanoid_walk      | s1] step=  75000 IQM=     1.6 Mean=     2.0 Q=   0.0 w=[0.37,0.23,0.21,0.20] b1= 0.00 ep=-0.15 t=507.5s",
+    "[amhc_abl_arm2_shift_equivariant_adv | dmc_humanoid_walk      | s1] step= 100000 IQM=     1.9 Mean=     2.1 Q=   0.0 w=[0.40,0.23,0.19,0.18] b1= 0.00 ep=-0.15 t=678.5s",
+    "[amhc_abl_arm2_shift_equivariant_adv | dmc_humanoid_walk      | s1] step= 125000 IQM=     2.0 Mean=     2.3 Q=   0.0 w=[0.42,0.22,0.18,0.17] b1= 0.00 ep=-0.15 t=849.4s",
+    "[amhc_abl_arm2_shift_equivariant_adv | dmc_humanoid_walk      | s1] step= 150000 IQM=     1.8 Mean=     2.3 Q=   0.0 w=[0.75,0.12,0.07,0.05] b1= 0.00 ep=-0.15 t=1019.4s"
+  ],
+  "arm2_shift_equivariant_adv__humanoid__s0": [
+    "[amhc_abl_arm2_shift_equivariant_adv | humanoid               | s0] step=      0 IQM=   170.5 Mean=   172.4 Q=   0.0 w=[0.00,0.00,0.00,0.00] b1= 0.00 ep=+0.00 t=  0.4s",
+    "[amhc_abl_arm2_shift_equivariant_adv | humanoid               | s0] step=  25000 IQM=   546.4 Mean=   575.8 Q= 155.6 w=[0.27,0.21,0.25,0.26] b1= 0.01 ep=-0.15 t=128.3s",
+    "[amhc_abl_arm2_shift_equivariant_adv | humanoid               | s0] step=  50000 IQM=   685.8 Mean=   713.9 Q= 202.0 w=[0.28,0.22,0.25,0.26] b1= 0.01 ep=-0.15 t=299.2s",
+    "[amhc_abl_arm2_shift_equivariant_adv | humanoid               | s0] step=  75000 IQM=   870.7 Mean=   903.4 Q= 239.0 w=[0.30,0.23,0.24,0.22] b1= 0.00 ep=-0.15 t=469.9s",
+    "[amhc_abl_arm2_shift_equivariant_adv | humanoid               | s0] step= 100000 IQM=  1141.0 Mean=  1158.0 Q= 274.0 w=[0.34,0.23,0.23,0.21] b1= 0.01 ep=-0.15 t=640.8s",
+    "[amhc_abl_arm2_shift_equivariant_adv | humanoid               | s0] step= 125000 IQM=  2096.2 Mean=  2198.5 Q= 309.2 w=[0.33,0.23,0.23,0.21] b1= 0.00 ep=-0.15 t=810.8s",
+    "[amhc_abl_arm2_shift_equivariant_adv | humanoid               | s0] step= 150000 IQM=  2897.3 Mean=  3030.5 Q= 363.3 w=[0.36,0.23,0.22,0.19] b1= 0.01 ep=-0.15 t=982.0s"
+  ],
+  "arm2_shift_equivariant_adv__humanoid__s1": [
+    "[amhc_abl_arm2_shift_equivariant_adv | humanoid               | s1] step=      0 IQM=   166.9 Mean=   171.4 Q=   0.0 w=[0.00,0.00,0.00,0.00] b1= 0.00 ep=+0.00 t=  0.4s",
+    "[amhc_abl_arm2_shift_equivariant_adv | humanoid               | s1] step=  25000 IQM=   569.8 Mean=   590.4 Q= 131.8 w=[0.26,0.19,0.25,0.29] b1= 0.01 ep=-0.15 t=131.0s",
+    "[amhc_abl_arm2_shift_equivariant_adv | humanoid               | s1] step=  50000 IQM=   684.7 Mean=   731.2 Q= 194.4 w=[0.33,0.21,0.23,0.24] b1= 0.01 ep=-0.15 t=294.5s",
+    "[amhc_abl_arm2_shift_equivariant_adv | humanoid               | s1] step=  75000 IQM=   768.7 Mean=   798.9 Q= 218.7 w=[0.38,0.22,0.21,0.19] b1= 0.00 ep=-0.15 t=461.1s",
+    "[amhc_abl_arm2_shift_equivariant_adv | humanoid               | s1] step= 100000 IQM=   844.0 Mean=   909.9 Q= 215.1 w=[0.42,0.21,0.19,0.18] b1= 0.00 ep=-0.15 t=625.2s",
+    "[amhc_abl_arm2_shift_equivariant_adv | humanoid               | s1] step= 125000 IQM=   893.1 Mean=   924.6 Q= 246.6 w=[0.39,0.23,0.20,0.18] b1= 0.00 ep=-0.15 t=790.4s",
+    "[amhc_abl_arm2_shift_equivariant_adv | humanoid               | s1] step= 150000 IQM=  1053.8 Mean=  1071.3 Q= 245.9 w=[0.40,0.21,0.20,0.19] b1= 0.00 ep=-0.15 t=956.8s"
+  ],
+  "arm2_shift_equivariant_adv__mw_drawer_open__s0": [
+    "[amhc_abl_arm2_shift_equivariant_adv | mw_drawer_open         | s0] step=      0 IQM=   524.2 Mean=   523.6 succ=  0.0% Q=   0.0 w=[0.00,0.00,0.00,0.00] b1= 0.00 ep=+0.00 t=  3.6s",
+    "[amhc_abl_arm2_shift_equivariant_adv | mw_drawer_open         | s0] step=  25000 IQM=  2501.8 Mean=  2469.1 succ=  0.0% Q= 199.9 w=[0.55,0.14,0.16,0.15] b1= 0.01 ep=-0.15 t=145.9s",
+    "[amhc_abl_arm2_shift_equivariant_adv | mw_drawer_open         | s0] step=  50000 IQM=  2606.6 Mean=  2606.7 succ=  0.0% Q= 443.8 w=[0.71,0.15,0.08,0.06] b1= 0.00 ep=-0.15 t=313.1s",
+    "[amhc_abl_arm2_shift_equivariant_adv | mw_drawer_open         | s0] step=  75000 IQM=  2617.4 Mean=  2617.3 succ=  0.0% Q= 486.8 w=[0.75,0.13,0.07,0.05] b1= 0.00 ep=-0.15 t=480.4s",
+    "[amhc_abl_arm2_shift_equivariant_adv | mw_drawer_open         | s0] step= 100000 IQM=  2661.5 Mean=  2663.0 succ=  0.0% Q= 516.4 w=[0.75,0.12,0.07,0.06] b1= 0.00 ep=-0.15 t=647.4s",
+    "[amhc_abl_arm2_shift_equivariant_adv | mw_drawer_open         | s0] step= 125000 IQM=  2657.3 Mean=  2661.6 succ=  0.0% Q= 532.1 w=[0.74,0.13,0.07,0.05] b1= 0.00 ep=-0.15 t=814.8s",
+    "[amhc_abl_arm2_shift_equivariant_adv | mw_drawer_open         | s0] step= 150000 IQM=  2658.9 Mean=  2658.5 succ=  0.0% Q= 531.4 w=[0.77,0.12,0.06,0.05] b1= 0.00 ep=-0.15 t=982.2s"
+  ],
+  "arm2_shift_equivariant_adv__mw_drawer_open__s1": [
+    "[amhc_abl_arm2_shift_equivariant_adv | mw_drawer_open         | s1] step=      0 IQM=   496.1 Mean=   500.9 succ=  0.0% Q=   0.0 w=[0.00,0.00,0.00,0.00] b1= 0.00 ep=+0.00 t=  3.6s",
+    "[amhc_abl_arm2_shift_equivariant_adv | mw_drawer_open         | s1] step=  25000 IQM=  2469.2 Mean=  2452.0 succ=  0.0% Q= 281.3 w=[0.31,0.13,0.28,0.29] b1= 0.01 ep=-0.15 t=145.5s",
+    "[amhc_abl_arm2_shift_equivariant_adv | mw_drawer_open         | s1] step=  50000 IQM=  2626.4 Mean=  2627.7 succ=  0.0% Q= 449.8 w=[0.70,0.14,0.09,0.07] b1= 0.00 ep=-0.15 t=310.4s",
+    "[amhc_abl_arm2_shift_equivariant_adv | mw_drawer_open         | s1] step=  75000 IQM=  2641.8 Mean=  2647.0 succ=  0.0% Q= 511.0 w=[0.74,0.13,0.07,0.06] b1= 0.00 ep=-0.15 t=474.1s",
+    "[amhc_abl_arm2_shift_equivariant_adv | mw_drawer_open         | s1] step= 100000 IQM=  2660.3 Mean=  2661.3 succ=  0.0% Q= 519.2 w=[0.73,0.14,0.07,0.05] b1= 0.00 ep=-0.15 t=638.5s",
+    "[amhc_abl_arm2_shift_equivariant_adv | mw_drawer_open         | s1] step= 125000 IQM=  2659.4 Mean=  2661.9 succ=  0.0% Q= 524.4 w=[0.45,0.22,0.17,0.16] b1= 0.00 ep=-0.15 t=802.8s",
+    "[amhc_abl_arm2_shift_equivariant_adv | mw_drawer_open         | s1] step= 150000 IQM=  2660.8 Mean=  2663.1 succ=  0.0% Q= 525.4 w=[0.49,0.21,0.16,0.15] b1= 0.00 ep=-0.15 t=966.4s"
+  ],
+  "arm2_shift_equivariant_adv__mw_peg_insert__s0": [
+    "[amhc_abl_arm2_shift_equivariant_adv | mw_peg_insert          | s0] step=      0 IQM=     9.3 Mean=     9.2 succ=  0.0% Q=   0.0 w=[0.00,0.00,0.00,0.00] b1= 0.00 ep=+0.00 t=  5.2s",
+    "[amhc_abl_arm2_shift_equivariant_adv | mw_peg_insert          | s0] step=  25000 IQM=    11.4 Mean=    11.7 succ=  0.0% Q=   1.7 w=[0.57,0.17,0.14,0.12] b1= 0.04 ep=-0.15 t=157.6s",
+    "[amhc_abl_arm2_shift_equivariant_adv | mw_peg_insert          | s0] step=  50000 IQM=    16.2 Mean=    16.9 succ=  0.0% Q=   2.6 w=[0.59,0.14,0.13,0.13] b1= 0.03 ep=-0.15 t=326.4s",
+    "[amhc_abl_arm2_shift_equivariant_adv | mw_peg_insert          | s0] step=  75000 IQM=    18.0 Mean=    24.0 succ=  0.0% Q=   5.5 w=[0.53,0.16,0.17,0.15] b1= 0.05 ep=-0.15 t=495.8s",
+    "[amhc_abl_arm2_shift_equivariant_adv | mw_peg_insert          | s0] step= 100000 IQM=    16.8 Mean=    30.5 succ=  0.0% Q=  25.9 w=[0.48,0.15,0.19,0.18] b1= 0.01 ep=-0.15 t=665.1s",
+    "[amhc_abl_arm2_shift_equivariant_adv | mw_peg_insert          | s0] step= 125000 IQM=    87.4 Mean=   231.9 succ=  0.0% Q=  28.3 w=[0.48,0.14,0.20,0.18] b1= 0.01 ep=-0.15 t=834.7s",
+    "[amhc_abl_arm2_shift_equivariant_adv | mw_peg_insert          | s0] step= 150000 IQM=    54.3 Mean=   141.3 succ=  0.0% Q=  44.0 w=[0.44,0.15,0.22,0.19] b1= 0.00 ep=-0.15 t=1003.0s"
+  ],
+  "arm2_shift_equivariant_adv__mw_peg_insert__s1": [
+    "[amhc_abl_arm2_shift_equivariant_adv | mw_peg_insert          | s1] step=      0 IQM=     8.4 Mean=     8.4 succ=  0.0% Q=   0.0 w=[0.00,0.00,0.00,0.00] b1= 0.00 ep=+0.00 t=  5.1s",
+    "[amhc_abl_arm2_shift_equivariant_adv | mw_peg_insert          | s1] step=  25000 IQM=    19.9 Mean=    28.5 succ=  0.0% Q=   2.8 w=[0.58,0.12,0.15,0.15] b1= 0.02 ep=-0.15 t=153.5s",
+    "[amhc_abl_arm2_shift_equivariant_adv | mw_peg_insert          | s1] step=  50000 IQM=    19.7 Mean=    51.9 succ=  0.0% Q=  11.6 w=[0.47,0.13,0.21,0.19] b1= 0.00 ep=-0.15 t=320.3s",
+    "[amhc_abl_arm2_shift_equivariant_adv | mw_peg_insert          | s1] step=  75000 IQM=   113.9 Mean=   182.2 succ=  0.0% Q=  34.8 w=[0.56,0.13,0.16,0.14] b1= 0.00 ep=-0.15 t=486.2s",
+    "[amhc_abl_arm2_shift_equivariant_adv | mw_peg_insert          | s1] step= 100000 IQM=   206.1 Mean=   245.3 succ=  0.0% Q=  43.9 w=[0.56,0.14,0.16,0.15] b1= 0.01 ep=-0.15 t=653.1s",
+    "[amhc_abl_arm2_shift_equivariant_adv | mw_peg_insert          | s1] step= 125000 IQM=   385.2 Mean=   390.2 succ=  0.0% Q=  61.1 w=[0.61,0.12,0.14,0.12] b1= 0.00 ep=-0.15 t=819.6s",
+    "[amhc_abl_arm2_shift_equivariant_adv | mw_peg_insert          | s1] step= 150000 IQM=   360.5 Mean=   499.9 succ=  0.0% Q= 119.6 w=[0.53,0.13,0.17,0.17] b1= 0.01 ep=-0.15 t=985.3s"
+  ],
+  "arm3_amhc_full__dmc_humanoid_walk__s0": [
+    "[amhc_abl_arm3_amhc_full | dmc_humanoid_walk      | s0] step=      0 IQM=     1.0 Mean=     1.1 Q=   0.0 w=[0.00,0.00,0.00,0.00] b1= 0.00 ep=+0.00 t= 11.2s",
+    "[amhc_abl_arm3_amhc_full | dmc_humanoid_walk      | s0] step=  25000 IQM=     1.1 Mean=     1.1 Q=  -0.1 w=[0.27,0.16,0.23,0.34] b1= 0.12 ep=-0.12 t=207.5s",
+    "[amhc_abl_arm3_amhc_full | dmc_humanoid_walk      | s0] step=  50000 IQM=     1.1 Mean=     1.1 Q=  -0.1 w=[0.28,0.21,0.23,0.28] b1= 0.13 ep=-0.12 t=426.6s",
+    "[amhc_abl_arm3_amhc_full | dmc_humanoid_walk      | s0] step=  75000 IQM=     1.4 Mean=     1.4 Q=   0.0 w=[0.53,0.20,0.14,0.13] b1= 0.00 ep=-0.14 t=645.5s",
+    "[amhc_abl_arm3_amhc_full | dmc_humanoid_walk      | s0] step= 100000 IQM=     1.5 Mean=     1.6 Q=   0.0 w=[0.38,0.23,0.19,0.20] b1= 0.00 ep=-0.15 t=864.5s"
+  ],
+  "arm3_amhc_full__dmc_humanoid_walk__s1": [
+    "[amhc_abl_arm3_amhc_full | dmc_humanoid_walk      | s1] step=      0 IQM=     1.0 Mean=     1.1 Q=   0.0 w=[0.00,0.00,0.00,0.00] b1= 0.00 ep=+0.00 t= 11.8s",
+    "[amhc_abl_arm3_amhc_full | dmc_humanoid_walk      | s1] step=  25000 IQM=     1.5 Mean=     1.6 Q=  -0.1 w=[0.29,0.15,0.24,0.32] b1= 0.52 ep=-0.15 t=209.1s",
+    "[amhc_abl_arm3_amhc_full | dmc_humanoid_walk      | s1] step=  50000 IQM=     1.7 Mean=     1.8 Q=  -0.1 w=[0.33,0.21,0.21,0.25] b1= 0.03 ep=-0.06 t=423.9s",
+    "[amhc_abl_arm3_amhc_full | dmc_humanoid_walk      | s1] step=  75000 IQM=     1.7 Mean=     1.8 Q=  -0.0 w=[0.40,0.22,0.19,0.19] b1= 0.01 ep=-0.15 t=638.6s",
+    "[amhc_abl_arm3_amhc_full | dmc_humanoid_walk      | s1] step= 100000 IQM=     1.5 Mean=     1.7 Q=   0.0 w=[0.36,0.24,0.20,0.20] b1= 0.01 ep=-0.15 t=853.5s"
+  ],
+  "arm3_amhc_full__humanoid__s0": [
+    "[amhc_abl_arm3_amhc_full | humanoid               | s0] step=      0 IQM=   143.5 Mean=   152.2 Q=   0.0 w=[0.00,0.00,0.00,0.00] b1= 0.00 ep=+0.00 t=  0.4s",
+    "[amhc_abl_arm3_amhc_full | humanoid               | s0] step=  25000 IQM=   454.4 Mean=   458.6 Q= 134.6 w=[0.27,0.21,0.25,0.26] b1= 0.00 ep=-0.15 t=168.7s",
+    "[amhc_abl_arm3_amhc_full | humanoid               | s0] step=  50000 IQM=   410.4 Mean=   428.0 Q= 161.6 w=[0.27,0.24,0.25,0.24] b1= 0.00 ep=-0.15 t=379.5s",
+    "[amhc_abl_arm3_amhc_full | humanoid               | s0] step=  75000 IQM=   475.7 Mean=   522.0 Q= 164.7 w=[0.36,0.22,0.21,0.21] b1= 0.01 ep=-0.15 t=591.3s",
+    "[amhc_abl_arm3_amhc_full | humanoid               | s0] step= 100000 IQM=   407.7 Mean=   409.2 Q= 144.9 w=[0.35,0.23,0.21,0.21] b1= 0.00 ep=-0.15 t=804.4s",
+    "[amhc_abl_arm3_amhc_full | humanoid               | s0] step= 125000 IQM=   425.5 Mean=   436.9 Q= 150.4 w=[0.38,0.23,0.20,0.19] b1= 0.00 ep=-0.15 t=1016.2s"
+  ],
+  "arm3_amhc_full__humanoid__s1": [
+    "[amhc_abl_arm3_amhc_full | humanoid               | s1] step=      0 IQM=   192.7 Mean=   204.9 Q=   0.0 w=[0.00,0.00,0.00,0.00] b1= 0.00 ep=+0.00 t=  0.5s",
+    "[amhc_abl_arm3_amhc_full | humanoid               | s1] step=  25000 IQM=   344.9 Mean=   349.6 Q= 140.1 w=[0.30,0.19,0.24,0.27] b1= 0.01 ep=-0.15 t=160.6s",
+    "[amhc_abl_arm3_amhc_full | humanoid               | s1] step=  50000 IQM=   511.4 Mean=   537.0 Q= 160.7 w=[0.32,0.22,0.24,0.23] b1= 0.01 ep=-0.15 t=367.5s",
+    "[amhc_abl_arm3_amhc_full | humanoid               | s1] step=  75000 IQM=   370.0 Mean=   371.6 Q= 149.9 w=[0.35,0.23,0.22,0.20] b1= 0.01 ep=-0.15 t=575.9s",
+    "[amhc_abl_arm3_amhc_full | humanoid               | s1] step= 100000 IQM=   379.9 Mean=   383.3 Q= 139.4 w=[0.40,0.22,0.20,0.18] b1= 0.00 ep=-0.15 t=785.0s",
+    "[amhc_abl_arm3_amhc_full | humanoid               | s1] step= 125000 IQM=   392.0 Mean=   392.1 Q= 146.3 w=[0.36,0.23,0.21,0.20] b1= 0.01 ep=-0.15 t=991.8s"
+  ],
+  "arm3_amhc_full__mw_drawer_open__s0": [
+    "[amhc_abl_arm3_amhc_full | mw_drawer_open         | s0] step=      0 IQM=   568.6 Mean=   574.5 succ=  0.0% Q=   0.0 w=[0.00,0.00,0.00,0.00] b1= 0.00 ep=+0.00 t=  4.2s",
+    "[amhc_abl_arm3_amhc_full | mw_drawer_open         | s0] step=  25000 IQM=  1156.4 Mean=  1215.2 succ= 68.8% Q= 121.5 w=[0.45,0.16,0.19,0.19] b1= 0.01 ep=-0.15 t=180.7s",
+    "[amhc_abl_arm3_amhc_full | mw_drawer_open         | s0] step=  50000 IQM=   474.4 Mean=   476.7 succ=  0.0% Q=  94.7 w=[0.61,0.16,0.11,0.11] b1= 0.02 ep=-0.15 t=392.5s",
+    "[amhc_abl_arm3_amhc_full | mw_drawer_open         | s0] step=  75000 IQM=   388.2 Mean=   387.4 succ=  0.0% Q= 113.3 w=[0.54,0.17,0.14,0.14] b1= 0.00 ep=-0.15 t=604.0s",
+    "[amhc_abl_arm3_amhc_full | mw_drawer_open         | s0] step= 100000 IQM=   371.8 Mean=   379.4 succ=  0.0% Q=  90.8 w=[0.55,0.19,0.14,0.12] b1= 0.00 ep=-0.15 t=814.9s",
+    "[amhc_abl_arm3_amhc_full | mw_drawer_open         | s0] step= 125000 IQM=   382.1 Mean=   383.5 succ=  0.0% Q= 102.5 w=[0.56,0.19,0.14,0.12] b1= 0.01 ep=-0.15 t=1026.8s"
+  ],
+  "arm3_amhc_full__mw_drawer_open__s1": [
+    "[amhc_abl_arm3_amhc_full | mw_drawer_open         | s1] step=      0 IQM=   610.7 Mean=   606.3 succ=  0.0% Q=   0.0 w=[0.00,0.00,0.00,0.00] b1= 0.00 ep=+0.00 t=  4.8s",
+    "[amhc_abl_arm3_amhc_full | mw_drawer_open         | s1] step=  25000 IQM=  2086.0 Mean=  1850.9 succ=  0.0% Q= 123.6 w=[0.37,0.16,0.23,0.24] b1= 0.01 ep=-0.15 t=188.5s",
+    "[amhc_abl_arm3_amhc_full | mw_drawer_open         | s1] step=  50000 IQM=  2366.3 Mean=  2254.7 succ=  0.0% Q= 166.5 w=[0.43,0.19,0.19,0.18] b1= 0.01 ep=-0.15 t=398.0s",
+    "[amhc_abl_arm3_amhc_full | mw_drawer_open         | s1] step=  75000 IQM=   686.0 Mean=   758.5 succ=  0.0% Q= 113.0 w=[0.47,0.19,0.18,0.16] b1= 0.02 ep=-0.15 t=605.8s",
+    "[amhc_abl_arm3_amhc_full | mw_drawer_open         | s1] step= 100000 IQM=   775.5 Mean=   895.3 succ=  0.0% Q= 130.4 w=[0.51,0.19,0.16,0.14] b1= 0.02 ep=-0.15 t=813.5s",
+    "[amhc_abl_arm3_amhc_full | mw_drawer_open         | s1] step= 125000 IQM=   492.3 Mean=   499.5 succ=  0.0% Q= 113.2 w=[0.47,0.20,0.17,0.15] b1= 0.01 ep=-0.15 t=1021.2s"
+  ],
+  "arm3_amhc_full__mw_peg_insert__s0": [
+    "[amhc_abl_arm3_amhc_full | mw_peg_insert          | s0] step=      0 IQM=     8.3 Mean=     8.3 succ=  0.0% Q=   0.0 w=[0.00,0.00,0.00,0.00] b1= 0.00 ep=+0.00 t=  5.6s",
+    "[amhc_abl_arm3_amhc_full | mw_peg_insert          | s0] step=  25000 IQM=     2.8 Mean=     3.0 succ=  0.0% Q=   1.2 w=[0.56,0.16,0.15,0.13] b1= 0.00 ep=-0.15 t=196.9s",
+    "[amhc_abl_arm3_amhc_full | mw_peg_insert          | s0] step=  50000 IQM=     4.5 Mean=     5.0 succ=  0.0% Q=   1.3 w=[0.41,0.21,0.19,0.18] b1= 0.00 ep=-0.15 t=411.5s",
+    "[amhc_abl_arm3_amhc_full | mw_peg_insert          | s0] step=  75000 IQM=     8.5 Mean=     9.2 succ=  0.0% Q=   1.1 w=[0.42,0.22,0.19,0.17] b1= 0.02 ep=-0.15 t=625.4s",
+    "[amhc_abl_arm3_amhc_full | mw_peg_insert          | s0] step= 100000 IQM=     5.9 Mean=     6.3 succ=  0.0% Q=   1.1 w=[0.48,0.20,0.17,0.15] b1= 0.42 ep=-0.15 t=839.2s"
+  ],
+  "arm3_amhc_full__mw_peg_insert__s1": [
+    "[amhc_abl_arm3_amhc_full | mw_peg_insert          | s1] step=      0 IQM=     7.3 Mean=     8.8 succ=  0.0% Q=   0.0 w=[0.00,0.00,0.00,0.00] b1= 0.00 ep=+0.00 t=  5.7s",
+    "[amhc_abl_arm3_amhc_full | mw_peg_insert          | s1] step=  25000 IQM=     2.9 Mean=     3.0 succ=  0.0% Q=   0.4 w=[0.39,0.18,0.20,0.23] b1= 0.04 ep=-0.15 t=192.6s",
+    "[amhc_abl_arm3_amhc_full | mw_peg_insert          | s1] step=  50000 IQM=     7.5 Mean=     7.8 succ=  0.0% Q=   0.9 w=[0.36,0.22,0.22,0.20] b1= 0.01 ep=-0.15 t=403.6s",
+    "[amhc_abl_arm3_amhc_full | mw_peg_insert          | s1] step=  75000 IQM=     5.9 Mean=     6.7 succ=  0.0% Q=   0.9 w=[0.36,0.23,0.21,0.19] b1= 0.01 ep=-0.15 t=613.2s",
+    "[amhc_abl_arm3_amhc_full | mw_peg_insert          | s1] step= 100000 IQM=     4.2 Mean=     4.4 succ=  0.0% Q=   0.7 w=[0.36,0.20,0.23,0.21] b1= 0.02 ep=-0.15 t=822.9s",
+    "[amhc_abl_arm3_amhc_full | mw_peg_insert          | s1] step= 125000 IQM=     6.4 Mean=     6.3 succ=  0.0% Q=   1.3 w=[0.41,0.22,0.20,0.16] b1= 0.00 ep=-0.15 t=1033.1s"
+  ]
+}

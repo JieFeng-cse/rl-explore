@@ -1,0 +1,274 @@
+{
+  "pmcc_kin_anchored_m_150k": {
+    "mw_peg_insert": {
+      "n_seeds": 3,
+      "final_iqm_mean": 721.31,
+      "final_iqm_std": 427.13,
+      "peak_iqm_mean": 746.73,
+      "aulc_mean": 217.04,
+      "seed_finals": [
+        786.0,
+        168.8,
+        1209.1
+      ],
+      "success_rate_mean": 0.042,
+      "s_eff_mean": 521.06,
+      "enc_grad_norm_mean": 1.168,
+      "h_erank_pct_mean": null,
+      "c_sys_erank_pct_mean": 40.29,
+      "steer_to_drift_ratio_mean": null,
+      "w_1_5_20_50": [
+        0.4219,
+        0.2677,
+        0.1814,
+        0.1289
+      ],
+      "lam_phys_mean": 0.4703,
+      "heldout_raw_R2": {
+        "H=1": 0.7754,
+        "H=5": 0.744,
+        "H=20": 0.6856,
+        "H=50": 0.6023,
+        "H=100": -0.1825
+      },
+      "pred_scale_ratio_H100_over_H1": 129.753
+    },
+    "halfcheetah_latentphys": {
+      "n_seeds": 3,
+      "final_iqm_mean": 1910.36,
+      "final_iqm_std": 908.97,
+      "peak_iqm_mean": 1910.36,
+      "aulc_mean": 1251.52,
+      "seed_finals": [
+        1215.2,
+        3194.4,
+        1321.6
+      ],
+      "success_rate_mean": null,
+      "s_eff_mean": 110.58,
+      "enc_grad_norm_mean": 2.505,
+      "h_erank_pct_mean": null,
+      "c_sys_erank_pct_mean": 83.1,
+      "steer_to_drift_ratio_mean": null,
+      "w_1_5_20_50": [
+        0.28,
+        0.3136,
+        0.2357,
+        0.1707
+      ],
+      "lam_phys_mean": 0.4127,
+      "heldout_raw_R2": {
+        "H=1": 0.9898,
+        "H=5": 0.9006,
+        "H=20": 0.6714,
+        "H=50": 0.4516,
+        "H=100": 0.3112
+      },
+      "pred_scale_ratio_H100_over_H1": 88.066
+    }
+  },
+  "pmcc_u2_drag24_150k": {
+    "mw_peg_insert": {
+      "n_seeds": 3,
+      "final_iqm_mean": 749.9,
+      "final_iqm_std": 806.6,
+      "peak_iqm_mean": 819.4,
+      "aulc_mean": 151.03,
+      "seed_finals": [
+        30.9,
+        342.5,
+        1876.3
+      ],
+      "success_rate_mean": 0.125,
+      "s_eff_mean": 498.66,
+      "enc_grad_norm_mean": 0.974,
+      "h_erank_pct_mean": null,
+      "c_sys_erank_pct_mean": 45.03,
+      "steer_to_drift_ratio_mean": null,
+      "w_1_5_20_50": [
+        0.4253,
+        0.2694,
+        0.1808,
+        0.1245
+      ],
+      "lam_phys_mean": 0.4702,
+      "heldout_raw_R2": {
+        "H=1": 0.8769,
+        "H=5": 0.9099,
+        "H=20": 0.7134,
+        "H=50": 0.228,
+        "H=100": -2.4491
+      },
+      "pred_scale_ratio_H100_over_H1": 199.005
+    },
+    "halfcheetah_latentphys": {
+      "n_seeds": 3,
+      "final_iqm_mean": 2670.39,
+      "final_iqm_std": 594.22,
+      "peak_iqm_mean": 2699.84,
+      "aulc_mean": 1435.54,
+      "seed_finals": [
+        2450.4,
+        2078.0,
+        3482.8
+      ],
+      "success_rate_mean": null,
+      "s_eff_mean": 177.2,
+      "enc_grad_norm_mean": 3.009,
+      "h_erank_pct_mean": null,
+      "c_sys_erank_pct_mean": 77.39,
+      "steer_to_drift_ratio_mean": null,
+      "w_1_5_20_50": [
+        0.3568,
+        0.2869,
+        0.2048,
+        0.1514
+      ],
+      "lam_phys_mean": 0.409,
+      "heldout_raw_R2": {
+        "H=1": 0.9893,
+        "H=5": 0.9591,
+        "H=20": 0.7952,
+        "H=50": 0.5965,
+        "H=100": 0.4938
+      },
+      "pred_scale_ratio_H100_over_H1": 95.488
+    }
+  },
+  "amhc_ref_150k": {
+    "mw_peg_insert": {
+      "n_seeds": 3,
+      "final_iqm_mean": 1591.5,
+      "final_iqm_std": 504.83,
+      "peak_iqm_mean": 1591.5,
+      "aulc_mean": 437.14,
+      "seed_finals": [
+        2286.7,
+        1384.6,
+        1103.2
+      ],
+      "success_rate_mean": 0.333,
+      "s_eff_mean": 1008.31,
+      "enc_grad_norm_mean": null,
+      "h_erank_pct_mean": null,
+      "c_sys_erank_pct_mean": null,
+      "steer_to_drift_ratio_mean": null,
+      "w_1_5_20_50": [
+        0.7311,
+        0.1144,
+        0.0473,
+        0.1072
+      ],
+      "lam_phys_mean": null,
+      "heldout_raw_R2": {
+        "H=1": 0.9346,
+        "H=5": 0.9614,
+        "H=20": 0.908,
+        "H=50": 0.8321,
+        "H=100": 0.6082
+      },
+      "pred_scale_ratio_H100_over_H1": 111.517
+    },
+    "halfcheetah_latentphys": {
+      "n_seeds": 3,
+      "final_iqm_mean": 3041.78,
+      "final_iqm_std": 180.02,
+      "peak_iqm_mean": 3162.94,
+      "aulc_mean": 1829.34,
+      "seed_finals": [
+        3184.3,
+        2787.8,
+        3153.2
+      ],
+      "success_rate_mean": null,
+      "s_eff_mean": 252.06,
+      "enc_grad_norm_mean": null,
+      "h_erank_pct_mean": null,
+      "c_sys_erank_pct_mean": null,
+      "steer_to_drift_ratio_mean": null,
+      "w_1_5_20_50": [
+        0.6962,
+        0.1451,
+        0.0462,
+        0.1125
+      ],
+      "lam_phys_mean": null,
+      "heldout_raw_R2": {
+        "H=1": 0.9913,
+        "H=5": 0.9805,
+        "H=20": 0.8622,
+        "H=50": 0.6231,
+        "H=100": 0.3637
+      },
+      "pred_scale_ratio_H100_over_H1": 97.732
+    }
+  },
+  "pmcc_v1_ref_150k": {
+    "mw_peg_insert": {
+      "n_seeds": 3,
+      "final_iqm_mean": 2466.14,
+      "final_iqm_std": 369.57,
+      "peak_iqm_mean": 2466.14,
+      "aulc_mean": 798.67,
+      "seed_finals": [
+        2612.4,
+        2827.5,
+        1958.5
+      ],
+      "success_rate_mean": 0.354,
+      "s_eff_mean": 1003.99,
+      "enc_grad_norm_mean": 1.636,
+      "h_erank_pct_mean": null,
+      "c_sys_erank_pct_mean": null,
+      "steer_to_drift_ratio_mean": null,
+      "w_1_5_20_50": [
+        0.4545,
+        0.2468,
+        0.17,
+        0.1287
+      ],
+      "lam_phys_mean": 0.4859,
+      "heldout_raw_R2": {
+        "H=1": 0.9888,
+        "H=5": 0.9913,
+        "H=20": 0.9746,
+        "H=50": 0.8676,
+        "H=100": 0.2229
+      },
+      "pred_scale_ratio_H100_over_H1": 110.983
+    },
+    "halfcheetah_latentphys": {
+      "n_seeds": 3,
+      "final_iqm_mean": 1592.81,
+      "final_iqm_std": 628.78,
+      "peak_iqm_mean": 1592.81,
+      "aulc_mean": 1028.54,
+      "seed_finals": [
+        1291.2,
+        1019.2,
+        2468.1
+      ],
+      "success_rate_mean": null,
+      "s_eff_mean": 89.84,
+      "enc_grad_norm_mean": 3.249,
+      "h_erank_pct_mean": null,
+      "c_sys_erank_pct_mean": null,
+      "steer_to_drift_ratio_mean": null,
+      "w_1_5_20_50": [
+        0.3101,
+        0.2839,
+        0.2257,
+        0.1803
+      ],
+      "lam_phys_mean": 0.4775,
+      "heldout_raw_R2": {
+        "H=1": 0.9944,
+        "H=5": 0.9215,
+        "H=20": 0.6721,
+        "H=50": 0.4298,
+        "H=100": 0.1341
+      },
+      "pred_scale_ratio_H100_over_H1": 91.931
+    }
+  }
+}

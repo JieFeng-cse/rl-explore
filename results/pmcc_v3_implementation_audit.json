@@ -1,0 +1,68 @@
+{
+  "device": "cuda:0",
+  "invariance_checks": {
+    "affine_reward_invariance_max_err": 1.511e-05,
+    "euclidean_3d_pose_velocity_warp_err": 0.0,
+    "pose_shortcut_leak_into_c_sys": 0.0,
+    "has_duplicate_v_ctrl_head": false
+  },
+  "cudagraph_smoke": {
+    "v3_taylor_polar": {
+      "nan_count": 0,
+      "w_horizons": [
+        0.4882,
+        0.2523,
+        0.1316,
+        0.1278
+      ],
+      "lam_phys": 0.3206,
+      "beta_risk_mean": 0.15,
+      "grad_norms_enc_crit_act": [
+        6.0128,
+        1.2526,
+        0.067
+      ],
+      "val_to_phys_gn_ratio": 0.0621,
+      "c_sys_erank_pct": 50.96,
+      "steer_to_drift_ratio": 1.9469
+    },
+    "v3_euc_prod_fixed": {
+      "nan_count": 0,
+      "w_horizons": [
+        0.4888,
+        0.2491,
+        0.1348,
+        0.1272
+      ],
+      "lam_phys": 0.2952,
+      "beta_risk_mean": 0.15,
+      "grad_norms_enc_crit_act": [
+        5.9937,
+        1.1287,
+        0.0885
+      ],
+      "val_to_phys_gn_ratio": 0.0548,
+      "c_sys_erank_pct": 47.2,
+      "steer_to_drift_ratio": 1.9414
+    },
+    "v3_full_reviewed": {
+      "nan_count": 0,
+      "w_horizons": [
+        0.4942,
+        0.2523,
+        0.1299,
+        0.1236
+      ],
+      "lam_phys": 0.2787,
+      "beta_risk_mean": 0.00778,
+      "grad_norms_enc_crit_act": [
+        4.8292,
+        0.8035,
+        0.0604
+      ],
+      "val_to_phys_gn_ratio": 0.0539,
+      "c_sys_erank_pct": 47.59,
+      "steer_to_drift_ratio": 1.9482
+    }
+  }
+}

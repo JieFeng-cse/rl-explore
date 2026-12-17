@@ -1,0 +1,7 @@
+{
+  "device": "cuda:0",
+  "pose_shortcut_leak_into_c_sys": 0.0,
+  "max_value_grad_into_c_sys_stem": 0.0,
+  "ctrl_dim": 182,
+  "latent_dim": 96
+}

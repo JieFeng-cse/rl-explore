@@ -1,0 +1,16 @@
+# Virtual environments & Python caches
+.venv/
+.venv_ext/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+
+# Large binary model checkpoints & transient runtime logs
+*.pt
+*.pth
+logs/
+results/*_logs/
+results/**/*_ckpts/
+MUJOCO_LOG.TXT
+.DS_Store

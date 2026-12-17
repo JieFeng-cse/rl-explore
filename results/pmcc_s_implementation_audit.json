@@ -1,0 +1,66 @@
+{
+  "device": "cuda:0",
+  "invariance_and_dag_checks": {
+    "arms": {
+      "pure_stationary": {
+        "max_policy_value_grad_into_module1": 0.0,
+        "mve_step1_action_grad_norm": 8.067229,
+        "ctrl_dim": 208
+      },
+      "mh_dag_actor": {
+        "max_policy_value_grad_into_module1": 0.0,
+        "mve_step1_action_grad_norm": 9.473343,
+        "ctrl_dim": 240
+      }
+    },
+    "euclidean_3d_pose_velocity_warp_err": 0.0,
+    "pose_shortcut_leak_into_c_sys": 0.0
+  },
+  "cudagraph_smoke": {
+    "halfcheetah_latentphys__pure_stationary": {
+      "nan_count": 0,
+      "b_impulse": 2.0979,
+      "rho_bundle": 0.0,
+      "w_horizons": [
+        0.4729,
+        0.2779,
+        0.137,
+        0.1121
+      ],
+      "lam_phys": 0.3293,
+      "c_sys_erank_pct": 44.62,
+      "mh_forecast_erank_pct": 12.75,
+      "steer_to_drift_ratio": 1.6743
+    },
+    "dmc_cartpole_sparse__mh_dag_actor": {
+      "nan_count": 0,
+      "b_impulse": 0.0,
+      "rho_bundle": 0.0,
+      "w_horizons": [
+        0.4837,
+        0.246,
+        0.1192,
+        0.1511
+      ],
+      "lam_phys": 0.3431,
+      "c_sys_erank_pct": 20.72,
+      "mh_forecast_erank_pct": 7.1,
+      "steer_to_drift_ratio": 2.7364
+    },
+    "hopper_delayed50__mh_dag_actor": {
+      "nan_count": 0,
+      "b_impulse": 12.2987,
+      "rho_bundle": 0.5352,
+      "w_horizons": [
+        0.2558,
+        0.2285,
+        0.2179,
+        0.2978
+      ],
+      "lam_phys": 0.364,
+      "c_sys_erank_pct": 30.0,
+      "mh_forecast_erank_pct": 6.43,
+      "steer_to_drift_ratio": 4.1728
+    }
+  }
+}

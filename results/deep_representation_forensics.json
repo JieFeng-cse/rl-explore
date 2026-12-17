@@ -1,0 +1,133 @@
+{
+  "halfcheetah_identifiability": {
+    "mass_scale": {
+      "raw": {
+        "linear_r2": 0.0729,
+        "mlp_r2": 0.6194
+      },
+      "simbav2": {
+        "linear_r2": 0.2366,
+        "mlp_r2": 0.6157
+      },
+      "c_sys": {
+        "linear_r2": 0.348,
+        "mlp_r2": 0.7948
+      },
+      "z_mh": {
+        "linear_r2": 0.7086,
+        "mlp_r2": 0.8791
+      },
+      "z_full": {
+        "linear_r2": 0.7487,
+        "mlp_r2": 0.9046
+      }
+    },
+    "friction_scale": {
+      "raw": {
+        "linear_r2": -0.0149,
+        "mlp_r2": 0.1553
+      },
+      "simbav2": {
+        "linear_r2": 0.0559,
+        "mlp_r2": 0.1149
+      },
+      "c_sys": {
+        "linear_r2": 0.0503,
+        "mlp_r2": -0.0536
+      },
+      "z_mh": {
+        "linear_r2": 0.1888,
+        "mlp_r2": 0.0517
+      },
+      "z_full": {
+        "linear_r2": 0.2128,
+        "mlp_r2": 0.0982
+      }
+    },
+    "motor_gain_6d": {
+      "raw": {
+        "linear_r2": -0.1701,
+        "mlp_r2": 0.0931
+      },
+      "simbav2": {
+        "linear_r2": -0.1159,
+        "mlp_r2": 0.05
+      },
+      "c_sys": {
+        "linear_r2": -0.1151,
+        "mlp_r2": 0.0472
+      },
+      "z_mh": {
+        "linear_r2": 0.0606,
+        "mlp_r2": 0.1843
+      },
+      "z_full": {
+        "linear_r2": 0.1343,
+        "mlp_r2": 0.2256
+      }
+    },
+    "newton_accel_ratio_gain_over_mass_6d": {
+      "raw": {
+        "linear_r2": -0.064,
+        "mlp_r2": 0.3067
+      },
+      "simbav2": {
+        "linear_r2": 0.0378,
+        "mlp_r2": 0.2922
+      },
+      "c_sys": {
+        "linear_r2": 0.1796,
+        "mlp_r2": 0.3669
+      },
+      "z_mh": {
+        "linear_r2": 0.3716,
+        "mlp_r2": 0.501
+      },
+      "z_full": {
+        "linear_r2": 0.428,
+        "mlp_r2": 0.5175
+      }
+    }
+  },
+  "subspace_disentanglement_cka": {
+    "halfcheetah_latentphys": 0.4305,
+    "walker2d_posonly": 0.5676,
+    "mw_peg_insert": 0.4455,
+    "humanoid": 0.3696
+  },
+  "action_jacobians": {
+    "walker2d_posonly": {
+      "act_dim": 6,
+      "jacobian_erank_of_act_dim": 4.357,
+      "jacobian_erank_pct_of_act_dim": 72.62,
+      "jacobian_min_over_max_sv": 0.2787,
+      "normalized_critic_action_grad_norm": 0.0355
+    },
+    "mw_peg_insert": {
+      "act_dim": 4,
+      "jacobian_erank_of_act_dim": 3.294,
+      "jacobian_erank_pct_of_act_dim": 82.35,
+      "jacobian_min_over_max_sv": 0.4112,
+      "normalized_critic_action_grad_norm": 0.0045
+    },
+    "humanoid": {
+      "act_dim": 17,
+      "jacobian_erank_of_act_dim": 10.647,
+      "jacobian_erank_pct_of_act_dim": 62.63,
+      "jacobian_min_over_max_sv": 0.1654,
+      "normalized_critic_action_grad_norm": 0.0104
+    }
+  },
+  "peg_cliff_profile": {
+    "far_approach_gt_18cm": {
+      "count": 519,
+      "mean_Q": 779.05,
+      "mean_norm_grad_a_Q": 0.0173
+    },
+    "mid_reach_8_to_18cm": {
+      "count": 1601,
+      "mean_Q": 1003.24,
+      "mean_norm_grad_a_Q": 0.0008
+    }
+  }
+}

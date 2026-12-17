@@ -1,0 +1,382 @@
+"""
+Zero-Tuning Out-of-Distribution Generalization Benchmark on External Modern Robotics Suites
+(`src/eval/external_robotics_generalization.py`).
+
+Tests whether `PMCC-Unified` (`pmcc_u` — ZERO hyperparameter edits, exact fixed `PMCCUnifiedConfig`, `UTD = 0.125`)
+generalizes out-of-the-box compared to `SimBaV2-SAC` (ICML 2025, `UTD = 1.0`) and `PPO+GAE` across 4 unseen
+modern robotics tasks outside our 8-task development suite:
+  1. `ms3_pick_cube`:       ManiSkill3 `PickCube-v1` (SAPIEN 3 / NVIDIA PhysX 5, Franka Panda 42D obs / 7D SE(3)+Gripper)
+  2. `ms3_stack_cube`:      ManiSkill3 `StackCube-v1` (NVIDIA PhysX 5 multi-stage pick + align + stack + release, 48D / 7D)
+  3. `ms3_peg_insert_side`: ManiSkill3 `PegInsertionSide-v1` (NVIDIA PhysX 5 +-3mm 6-DoF rigid-mesh side-hole insertion, 43D / 7D)
+  4. `adroit_hand_door`:    Gymnasium-Robotics `AdroitHandDoor-v1` (28-DoF Shadow Dexterous Hand latch + door pull, 39D / 28D)
+
+Leaves `src/envs/suite.py` and `src/eval/protocol.py` 100% untouched on disk, saving all results to
+`results/external_robotics/` and summary to `results/external_robotics_generalization_summary.json`.
+"""
+from __future__ import annotations
+
+import argparse
+import concurrent.futures
+import json
+import os
+from pathlib import Path
+import queue
+import subprocess
+import time
+from typing import Any, Callable, Dict, List, Optional, Tuple
+
+os.environ.setdefault("MUJOCO_GL", "egl")
+
+import gymnasium as gym
+import numpy as np
+
+from src.envs import suite
+from src.envs.suite import TaskSpec
+from src.eval import protocol
+
+ROOT = Path("/data/jiefeng/agent-exploration/rl")
+EXT_RESULTS_ROOT = protocol.RESULTS_ROOT / "external_robotics"
+
+EXTERNAL_SPECS: Dict[str, TaskSpec] = {
+    "ms3_pick_cube": TaskSpec(
+        task_id="ms3_pick_cube",
+        regime="Ext1_ManiSkill3_PhysX5_Grasp",
+        description="ManiSkill3 PickCube-v1 (NVIDIA PhysX 5, Franka 42D obs / 7D SE(3)+Gripper, 50 steps/ep)",
+        budget_steps=150_000,
+        eval_interval=30_000,
+        max_episode_steps=50,
+    ),
+    "ms3_stack_cube": TaskSpec(
+        task_id="ms3_stack_cube",
+        regime="Ext2_ManiSkill3_PhysX5_MultiStage",
+        description="ManiSkill3 StackCube-v1 (NVIDIA PhysX 5 multi-stage stack+release, 48D obs / 7D act, 50 steps/ep)",
+        budget_steps=150_000,
+        eval_interval=30_000,
+        max_episode_steps=50,
+    ),
+    "ms3_peg_insert_side": TaskSpec(
+        task_id="ms3_peg_insert_side",
+        regime="Ext3_ManiSkill3_PhysX5_6DoFMeshContact",
+        description="ManiSkill3 PegInsertionSide-v1 (NVIDIA PhysX 5 +-3mm 6-DoF rigid-mesh insertion, 43D / 7D, 100 steps/ep)",
+        budget_steps=150_000,
+        eval_interval=30_000,
+        max_episode_steps=100,
+    ),
+    "adroit_hand_door": TaskSpec(
+        task_id="adroit_hand_door",
+        regime="Ext4_Dexterous_28DoF_Hand",
+        description="Gymnasium-Robotics AdroitHandDoor-v1 (28-DoF 5-Finger Shadow Hand latch+door, 39D / 28D, 200 steps/ep)",
+        budget_steps=150_000,
+        eval_interval=30_000,
+        max_episode_steps=200,
+    ),
+}
+
+
+class CanonicalExternalRoboticsWrapper(gym.Env):
+    """Normalizes external ManiSkill3 (PhysX 5) & Gymnasium-Robotics tasks to exact float32 [-1, 1] + `is_success` API."""
+
+    metadata = {"render_modes": []}
+
+    def __init__(self, base_env: gym.Env, seed: int = 0):
+        super().__init__()
+        self._env = base_env
+        obs_dim = int(np.prod(self._env.observation_space.shape))
+        act_dim = int(np.prod(self._env.action_space.shape))
+        self._act_low = np.asarray(self._env.action_space.low, dtype=np.float32)
+        self._act_high = np.asarray(self._env.action_space.high, dtype=np.float32)
+        self.observation_space = gym.spaces.Box(low=-np.inf, high=np.inf, shape=(obs_dim,), dtype=np.float32)
+        self.action_space = gym.spaces.Box(low=-1.0, high=1.0, shape=(act_dim,), dtype=np.float32)
+        self._ep_succ = False
+        self._seed = int(seed)
+
+    def reset(self, *, seed: Optional[int] = None, options: Optional[dict] = None):
+        eff_seed = self._seed if seed is None else int(seed)
+        self._seed += 1
+        obs, info = self._env.reset(seed=eff_seed, options=options)
+        self._ep_succ = False
+        return np.asarray(obs, dtype=np.float32).ravel(), dict(info)
+
+    def step(self, action: np.ndarray):
+        a = np.clip(np.asarray(action, dtype=np.float32), -1.0, 1.0)
+        scaled = self._act_low + 0.5 * (a + 1.0) * (self._act_high - self._act_low)
+        obs, r, terminated, truncated, info = self._env.step(scaled)
+        raw_succ = info.get("success", False)
+        step_succ = bool(np.asarray(raw_succ).item() > 0.5) if raw_succ is not None else False
+        if step_succ:
+            self._ep_succ = True
+        out_info = {"is_success": float(self._ep_succ), "step_success": float(step_succ)}
+        return np.asarray(obs, dtype=np.float32).ravel(), float(r), bool(terminated), bool(truncated), out_info
+
+    def close(self):
+        self._env.close()
+
+
+_ORIG_MAKE_ENV = suite.make_env
+
+
+def make_external_or_suite_env(task_id: str, seed: int = 0) -> gym.Env:
+    if task_id not in EXTERNAL_SPECS:
+        return _ORIG_MAKE_ENV(task_id, seed=seed)
+
+    if task_id.startswith("ms3_"):
+        import mani_skill.envs  # noqa: F401
+        from mani_skill.utils.wrappers.gymnasium import CPUGymWrapper
+
+        ms_map = {
+            "ms3_pick_cube": "PickCube-v1",
+            "ms3_stack_cube": "StackCube-v1",
+            "ms3_peg_insert_side": "PegInsertionSide-v1",
+        }
+        raw = gym.make(ms_map[task_id], obs_mode="state", control_mode="pd_ee_delta_pose")
+        # Official ManiSkill3 continuous-RL wrapper: ignore early termination so fast goal hold accumulates full reward
+        cpu_env = CPUGymWrapper(raw, ignore_terminations=True, record_metrics=False)
+        return CanonicalExternalRoboticsWrapper(cpu_env, seed=seed)
+
+    if task_id == "adroit_hand_door":
+        import gymnasium_robotics
+
+        gym.register_envs(gymnasium_robotics)
+        raw = gym.make("AdroitHandDoor-v1")
+        return CanonicalExternalRoboticsWrapper(raw, seed=seed)
+
+    raise ValueError(f"Unknown external task_id={task_id}")
+
+
+def make_external_vec_env(task_id: str, num_envs: int, base_seed: int = 0, async_envs: bool = False) -> gym.vector.VectorEnv:
+    fns: List[Callable[[], gym.Env]] = [
+        (lambda rank=i: make_external_or_suite_env(task_id, seed=base_seed + rank * 997))
+        for i in range(num_envs)
+    ]
+    if async_envs and num_envs > 1:
+        return gym.vector.AsyncVectorEnv(fns)
+    return gym.vector.SyncVectorEnv(fns)
+
+
+def register_external_runtime_hooks() -> None:
+    """Inject external tasks in-memory into `suite`, `protocol`, `ppo`, `simbav2_sac`, and `pmcc_unified`."""
+    suite.TASK_SPECS.update(EXTERNAL_SPECS)
+    suite.make_env = make_external_or_suite_env
+    suite.make_vec_env = make_external_vec_env
+    protocol.make_env = make_external_or_suite_env
+
+    from src.baselines import ppo, simbav2_sac
+    from src.paradigms import pmcc_unified
+
+    ppo.make_vec_env = make_external_vec_env
+    simbav2_sac.make_env = make_external_or_suite_env
+    pmcc_unified.make_env = make_external_or_suite_env
+
+
+def run_single_worker(algo: str, task: str, seed: int, budget: Optional[int], eval_interval: Optional[int]) -> None:
+    register_external_runtime_hooks()
+    EXT_RESULTS_ROOT.mkdir(parents=True, exist_ok=True)
+
+    if algo == "pmcc_u":
+        from src.paradigms.pmcc_unified import PMCCUnifiedConfig, train_pmcc_unified
+
+        cfg = PMCCUnifiedConfig(algo_name="pmcc_u", arm="pmcc_best")
+        train_pmcc_unified(
+            task_id=task,
+            seed=seed,
+            cfg=cfg,
+            max_steps_override=budget,
+            eval_interval_override=eval_interval,
+            results_root=EXT_RESULTS_ROOT,
+            verbose=True,
+        )
+    elif algo == "simbav2_sac":
+        from src.baselines.simbav2_sac import make_simbav2_sac_scale_config, train_simbav2_sac
+
+        cfg = make_simbav2_sac_scale_config("1M", algo_name="simbav2_sac")
+        train_simbav2_sac(
+            task_id=task,
+            seed=seed,
+            cfg=cfg,
+            budget_override=budget,
+            eval_interval_override=eval_interval,
+            results_root=EXT_RESULTS_ROOT,
+            verbose=True,
+        )
+    elif algo == "ppo_gae":
+        from src.baselines.ppo import PPOConfig, train_ppo
+
+        train_ppo(
+            task_id=task,
+            algo_name="ppo_gae",
+            seed=seed,
+            device="cuda",
+            budget_override=budget,
+            eval_interval_override=eval_interval,
+            results_root=EXT_RESULTS_ROOT,
+            verbose=True,
+            cfg=PPOConfig(),
+        )
+    else:
+        raise ValueError(f"Unsupported algo={algo}")
+
+
+def summarize_external_suite(tasks: List[str], algos: List[str], seeds: List[int]) -> Dict[str, Any]:
+    register_external_runtime_hooks()
+    summary: Dict[str, Any] = {"tasks": tasks, "algos": algos, "results": {}}
+    for algo in algos:
+        summary["results"][algo] = {}
+        for task in tasks:
+            agg = protocol.aggregate_task_results(algo, task, results_root=EXT_RESULTS_ROOT)
+            if agg is None:
+                continue
+            runs = [
+                json.loads((EXT_RESULTS_ROOT / algo / f"{task}_seed{s}.json").read_text())
+                for s in seeds
+                if (EXT_RESULTS_ROOT / algo / f"{task}_seed{s}.json").exists()
+            ]
+            iqm_finals = [float(r["final_iqm_return"]) for r in runs]
+            succs = [float(r["final_success_rate"]) for r in runs if r.get("final_success_rate", -1.0) >= 0.0]
+            peak_succs = [
+                max(float(c.get("success_rate", 0.0)) for c in r["checkpoints"])
+                for r in runs
+                if r.get("checkpoints")
+            ]
+            summary["results"][algo][task] = {
+                "n_seeds": len(runs),
+                "final_iqm_mean": round(float(np.mean(iqm_finals)), 2) if iqm_finals else 0.0,
+                "final_iqm_std": round(float(np.std(iqm_finals)), 2) if iqm_finals else 0.0,
+                "final_16ep_mean": round(float(agg["final_mean"]), 2),
+                "final_16ep_std": round(float(agg["final_std"]), 2),
+                "aulc_mean": round(float(agg["aulc_mean"]), 2),
+                "final_success_rate_mean": round(float(np.mean(succs)), 4) if succs else None,
+                "peak_success_rate_mean": round(float(np.mean(peak_succs)), 4) if peak_succs else None,
+                "seed_final_iqms": [round(v, 2) for v in iqm_finals],
+                "seed_final_succs": [round(v, 4) for v in succs],
+                "curve": agg["curve"],
+            }
+    out_p = protocol.RESULTS_ROOT / "external_robotics_generalization_summary.json"
+    out_p.write_text(json.dumps(summary, indent=2))
+    print("Saved external robotics summary ->", out_p, flush=True)
+    return summary
+
+
+def launch_parallel_suite(
+    tasks: List[str],
+    algos: List[str],
+    seeds: List[int],
+    gpus: List[int],
+    slots_per_gpu: int = 5,
+    budget: Optional[int] = None,
+    eval_interval: Optional[int] = None,
+) -> Dict[str, Any]:
+    log_dir = ROOT / "logs" / "external_robotics"
+    log_dir.mkdir(parents=True, exist_ok=True)
+
+    jobs: List[Tuple[str, str, int]] = []
+    # Launch slower mesh-contact PegInsertionSide first so longest jobs start at t=0!
+    ordered_tasks = sorted(tasks, key=lambda t: (0 if "peg" in t else 1, t))
+    for t in ordered_tasks:
+        for a in algos:
+            for s in seeds:
+                out_f = EXT_RESULTS_ROOT / a / f"{t}_seed{s}.json"
+                target_b = int(budget) if budget is not None else EXTERNAL_SPECS[t].budget_steps
+                if out_f.exists():
+                    try:
+                        d = json.loads(out_f.read_text())
+                        if d.get("checkpoints") and d["checkpoints"][-1]["step"] >= target_b:
+                            print(f"[Cached] {a:12s} | {t:20s} s{s}", flush=True)
+                            continue
+                    except Exception:
+                        pass
+                jobs.append((a, t, s))
+
+    if not jobs:
+        return summarize_external_suite(tasks, algos, seeds)
+
+    gpu_q: "queue.Queue[int]" = queue.Queue()
+    for _ in range(slots_per_gpu):
+        for g in gpus:
+            gpu_q.put(g)
+
+    max_workers = min(len(jobs), len(gpus) * slots_per_gpu)
+    print(f"[External Robotics Suite] Launching {len(jobs)} runs across GPUs {gpus} (max_workers={max_workers})", flush=True)
+
+    def _run_job(jb: Tuple[str, str, int]) -> Dict[str, Any]:
+        algo, task, seed = jb
+        gid = gpu_q.get()
+        try:
+            env = os.environ.copy()
+            env["CUDA_VISIBLE_DEVICES"] = str(gid)
+            env["MUJOCO_GL"] = "egl"
+            env["OMP_NUM_THREADS"] = "1"
+            env["MKL_NUM_THREADS"] = "1"
+            cmd = [
+                str(ROOT / ".venv_ext/bin/python"),
+                "-m",
+                "src.eval.external_robotics_generalization",
+                "--mode",
+                "worker",
+                "--algo",
+                algo,
+                "--task",
+                task,
+                "--seed",
+                str(seed),
+            ]
+            if budget is not None:
+                cmd.extend(["--budget", str(budget)])
+            if eval_interval is not None:
+                cmd.extend(["--eval-interval", str(eval_interval)])
+
+            lf_path = log_dir / f"{algo}__{task}__s{seed}.log"
+            t0 = time.perf_counter()
+            with open(lf_path, "w") as lf:
+                proc = subprocess.run(cmd, cwd=str(ROOT), env=env, stdout=lf, stderr=subprocess.STDOUT)
+            return {
+                "status": "ok" if proc.returncode == 0 else f"err_{proc.returncode}",
+                "algo": algo,
+                "task": task,
+                "seed": seed,
+                "gpu": gid,
+                "sec": round(time.perf_counter() - t0, 1),
+            }
+        finally:
+            gpu_q.put(gid)
+
+    t_all = time.perf_counter()
+    with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as ex:
+        futs = [ex.submit(_run_job, jb) for jb in jobs]
+        for idx, f in enumerate(concurrent.futures.as_completed(futs), 1):
+            r = f.result()
+            print(
+                f"[{idx:2d}/{len(jobs)}] {r['status']:6s} gpu={r['gpu']} {r['algo']:12s} | {r['task']:20s} s{r['seed']} "
+                f"({r['sec']:5.1f}s, wall={time.perf_counter()-t_all:5.1f}s)",
+                flush=True,
+            )
+
+    return summarize_external_suite(tasks, algos, seeds)
+
+
+if __name__ == "__main__":
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--mode", choices=("suite", "worker", "summarize"), default="suite")
+    ap.add_argument("--algo", type=str, default="pmcc_u")
+    ap.add_argument("--task", type=str, default="ms3_pick_cube")
+    ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--budget", type=int, default=None)
+    ap.add_argument("--eval-interval", type=int, default=None)
+    args = ap.parse_args()
+
+    all_ext_tasks = list(EXTERNAL_SPECS.keys())
+    all_ext_algos = ["ppo_gae", "simbav2_sac", "pmcc_u"]
+
+    if args.mode == "worker":
+        run_single_worker(args.algo, args.task, args.seed, args.budget, args.eval_interval)
+    elif args.mode == "summarize":
+        summarize_external_suite(all_ext_tasks, all_ext_algos, [0, 1, 2])
+    else:
+        launch_parallel_suite(
+            tasks=all_ext_tasks,
+            algos=all_ext_algos,
+            seeds=[0, 1, 2],
+            gpus=[0, 1, 2, 3, 4, 5, 6, 7],
+            slots_per_gpu=5,
+            budget=args.budget,
+            eval_interval=args.eval_interval,
+        )

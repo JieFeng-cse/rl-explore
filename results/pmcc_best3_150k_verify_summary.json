@@ -1,0 +1,107 @@
+{
+  "pmcc_best3_150k": {
+    "halfcheetah_latentphys": {
+      "n_seeds": 3,
+      "final_iqm_mean": 2863.73,
+      "final_iqm_std": 363.51,
+      "peak_iqm_mean": 2863.73,
+      "aulc_mean": 1643.59,
+      "seed_finals": [
+        3011.6,
+        2363.4,
+        3216.2
+      ],
+      "success_rate_mean": null,
+      "s_eff_mean": 194.79,
+      "enc_grad_norm_mean": 4.195,
+      "h_erank_pct_mean": null,
+      "c_sys_erank_pct_mean": 68.35,
+      "steer_to_drift_ratio_mean": null,
+      "w_1_5_20_50": [
+        0.4797,
+        0.2459,
+        0.159,
+        0.1154
+      ],
+      "lam_phys_mean": 0.4305,
+      "heldout_raw_R2": {
+        "H=1": 0.9878,
+        "H=5": 0.9589,
+        "H=20": 0.787,
+        "H=50": 0.4899,
+        "H=100": 0.4344
+      },
+      "pred_scale_ratio_H100_over_H1": 93.115
+    }
+  },
+  "amhc_ref_150k": {
+    "halfcheetah_latentphys": {
+      "n_seeds": 3,
+      "final_iqm_mean": 3041.78,
+      "final_iqm_std": 180.02,
+      "peak_iqm_mean": 3162.94,
+      "aulc_mean": 1829.34,
+      "seed_finals": [
+        3184.3,
+        2787.8,
+        3153.2
+      ],
+      "success_rate_mean": null,
+      "s_eff_mean": 252.06,
+      "enc_grad_norm_mean": null,
+      "h_erank_pct_mean": null,
+      "c_sys_erank_pct_mean": null,
+      "steer_to_drift_ratio_mean": null,
+      "w_1_5_20_50": [
+        0.6962,
+        0.1451,
+        0.0462,
+        0.1125
+      ],
+      "lam_phys_mean": null,
+      "heldout_raw_R2": {
+        "H=1": 0.9913,
+        "H=5": 0.9805,
+        "H=20": 0.8622,
+        "H=50": 0.6231,
+        "H=100": 0.3637
+      },
+      "pred_scale_ratio_H100_over_H1": 97.732
+    }
+  },
+  "pmcc_v1_ref_150k": {
+    "halfcheetah_latentphys": {
+      "n_seeds": 3,
+      "final_iqm_mean": 1592.81,
+      "final_iqm_std": 628.78,
+      "peak_iqm_mean": 1592.81,
+      "aulc_mean": 1028.54,
+      "seed_finals": [
+        1291.2,
+        1019.2,
+        2468.1
+      ],
+      "success_rate_mean": null,
+      "s_eff_mean": 89.84,
+      "enc_grad_norm_mean": 3.249,
+      "h_erank_pct_mean": null,
+      "c_sys_erank_pct_mean": null,
+      "steer_to_drift_ratio_mean": null,
+      "w_1_5_20_50": [
+        0.3101,
+        0.2839,
+        0.2257,
+        0.1803
+      ],
+      "lam_phys_mean": 0.4775,
+      "heldout_raw_R2": {
+        "H=1": 0.9944,
+        "H=5": 0.9215,
+        "H=20": 0.6721,
+        "H=50": 0.4298,
+        "H=100": 0.1341
+      },
+      "pred_scale_ratio_H100_over_H1": 91.931
+    }
+  }
+}

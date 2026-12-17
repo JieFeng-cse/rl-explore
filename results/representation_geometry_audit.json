@@ -1,0 +1,146 @@
+{
+  "walker2d_posonly": {
+    "masked_9d_qvel_r2": {
+      "raw": 0.4245,
+      "simbav2": 0.7973,
+      "c_sys": 0.8453,
+      "z_mh": 0.9256,
+      "z_full": 0.9473
+    },
+    "multi_horizon_return_r2": {
+      "H=1": {
+        "raw": 0.5463,
+        "simbav2": 0.8403,
+        "c_sys": 0.6723,
+        "z_mh": 0.9129,
+        "z_full": 0.9245
+      },
+      "H=5": {
+        "raw": 0.6356,
+        "simbav2": 0.8571,
+        "c_sys": 0.6336,
+        "z_mh": 0.9029,
+        "z_full": 0.9163
+      },
+      "H=20": {
+        "raw": 0.6645,
+        "simbav2": 0.8544,
+        "c_sys": 0.5642,
+        "z_mh": 0.8827,
+        "z_full": 0.9005
+      },
+      "H=50": {
+        "raw": 0.532,
+        "simbav2": 0.776,
+        "c_sys": 0.4955,
+        "z_mh": 0.8058,
+        "z_full": 0.8274
+      },
+      "H=100": {
+        "raw": 0.1749,
+        "simbav2": 0.4131,
+        "c_sys": 0.2743,
+        "z_mh": 0.441,
+        "z_full": 0.462
+      }
+    }
+  },
+  "halfcheetah_latentphys": {
+    "hidden_mass_friction_r2": {
+      "raw": -0.064,
+      "simbav2": -0.0451,
+      "c_sys": 0.1013,
+      "z_mh": 0.1632,
+      "z_full": 0.1758
+    },
+    "hidden_2step_delayed_action_r2": {
+      "raw": 0.6673,
+      "simbav2": 0.7867,
+      "c_sys": 0.9371,
+      "z_mh": 0.968,
+      "z_full": 0.9905
+    },
+    "erank_pct": {
+      "simbav2": 3.09,
+      "c_sys": 69.91,
+      "z_mh": 18.76,
+      "z_full": 15.93
+    }
+  },
+  "mw_peg_insert": {
+    "pregrasp_3d_goal_r2": {
+      "raw": 1.0,
+      "simbav2": 0.6932,
+      "pmcc_s_m": 0.3141,
+      "c_sys": 0.0577,
+      "z_mh": 0.9749,
+      "z_full": 0.972
+    },
+    "peg_to_hole_vector_r2": {
+      "raw": 1.0,
+      "simbav2": 0.7987,
+      "pmcc_s_m": 0.5433,
+      "c_sys": 0.4779,
+      "z_mh": 0.9531,
+      "z_full": 0.9524
+    },
+    "future_H20_return_r2": {
+      "raw": 0.8756,
+      "simbav2": 0.7519,
+      "pmcc_s_m": 0.724,
+      "c_sys": 0.5188,
+      "z_mh": 0.8594,
+      "z_full": 0.8636
+    },
+    "pregrasp_goal_distance_spearman": {
+      "pmcc_s_m": 0.1867,
+      "c_sys": 0.208,
+      "z_mh": 0.6158
+    },
+    "erank_pct": {
+      "simbav2": 4.32,
+      "pmcc_s_m": 48.55,
+      "c_sys": 54.43,
+      "z_mh": 24.75
+    }
+  },
+  "dmc_cartpole_sparse": {
+    "multi_horizon_return_r2": {
+      "H=1": {
+        "raw": 0.8114,
+        "simbav2": 0.9797,
+        "c_sys": 0.9693,
+        "z_mh": 0.9871,
+        "z_full": 0.987
+      },
+      "H=5": {
+        "raw": 0.8398,
+        "simbav2": 0.9921,
+        "c_sys": 0.9842,
+        "z_mh": 0.9957,
+        "z_full": 0.9955
+      },
+      "H=20": {
+        "raw": 0.8889,
+        "simbav2": 0.998,
+        "c_sys": 0.9937,
+        "z_mh": 0.9983,
+        "z_full": 0.9983
+      },
+      "H=50": {
+        "raw": 0.9022,
+        "simbav2": 0.998,
+        "c_sys": 0.992,
+        "z_mh": 0.9979,
+        "z_full": 0.998
+      },
+      "H=100": {
+        "raw": 0.8781,
+        "simbav2": 0.9674,
+        "c_sys": 0.9553,
+        "z_mh": 0.9739,
+        "z_full": 0.9749
+      }
+    }
+  }
+}

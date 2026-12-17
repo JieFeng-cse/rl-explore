@@ -1,0 +1,85 @@
+{
+  "device": "cuda:0",
+  "static_invariants": {
+    "max_policy_value_grad_into_module1_stem": 0.0,
+    "pose_shortcut_leak_into_c_sys": 0.0,
+    "mve_latent_action_grad_norm": 0.098453,
+    "centerline_exact_match_err": 0.0,
+    "antithetic_pre_tanh_sym_err": 0.0,
+    "micro_reward_twohot_expectation_err": 0.0
+  },
+  "dim_energy_audit": {
+    "dmc_cartpole_sparse": {
+      "pd_dim": 12,
+      "ctrl_dim": 76,
+      "added_latent_dims": 64,
+      "measured_latent_energy": 9.0,
+      "target_energy_cap": 9.0
+    },
+    "walker2d_posonly": {
+      "pd_dim": 28,
+      "ctrl_dim": 92,
+      "added_latent_dims": 64,
+      "measured_latent_energy": 21.0,
+      "target_energy_cap": 21.0
+    },
+    "mw_peg_insert": {
+      "pd_dim": 86,
+      "ctrl_dim": 150,
+      "added_latent_dims": 64,
+      "measured_latent_energy": 64.0,
+      "target_energy_cap": 64.0
+    },
+    "humanoid": {
+      "pd_dim": 730,
+      "ctrl_dim": 794,
+      "added_latent_dims": 64,
+      "measured_latent_energy": 64.0,
+      "target_energy_cap": 64.0
+    }
+  },
+  "cudagraph_smoke": {
+    "mw_peg_insert": {
+      "nan_count": 0,
+      "w_horizons": [
+        0.1733,
+        0.2234,
+        0.1086,
+        0.4946
+      ],
+      "lam_phys": 0.185,
+      "critic_grad_norm": 3.0813,
+      "encoder_grad_norm": 0.4997,
+      "actor_grad_norm": 0.0259,
+      "steps_per_sec": 89.6
+    },
+    "halfcheetah_latentphys": {
+      "nan_count": 0,
+      "w_horizons": [
+        0.4575,
+        0.2947,
+        0.1299,
+        0.1179
+      ],
+      "lam_phys": 0.3199,
+      "critic_grad_norm": 3.275,
+      "encoder_grad_norm": 4.5732,
+      "actor_grad_norm": 0.0572,
+      "steps_per_sec": 78.9
+    },
+    "hopper_delayed50": {
+      "nan_count": 0,
+      "w_horizons": [
+        0.3205,
+        0.2022,
+        0.2148,
+        0.2624
+      ],
+      "lam_phys": 0.3939,
+      "critic_grad_norm": 3.1964,
+      "encoder_grad_norm": 1.4765,
+      "actor_grad_norm": 0.0521,
+      "steps_per_sec": 530.9
+    }
+  }
+}

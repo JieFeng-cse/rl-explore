@@ -1,0 +1,119 @@
+{
+  "device": "cuda:0",
+  "static_invariants": {
+    "v2_base_fixes": {
+      "pose_shortcut_leak_into_c_sys": 0.0,
+      "product_sphere_norm_err": 5.7e-06,
+      "zero_action_steer_residual": -1.0,
+      "init_action_jacobian_erank_of_6": 5.998
+    },
+    "v2_rel_grad_iso": {
+      "pose_shortcut_leak_into_c_sys": 0.0,
+      "product_sphere_norm_err": 3.8e-06,
+      "zero_action_steer_residual": 0.0,
+      "init_action_jacobian_erank_of_6": 5.998
+    },
+    "v2_hybrid_simbav2_ctrl": {
+      "pose_shortcut_leak_into_c_sys": 0.0,
+      "product_sphere_norm_err": 3.8e-06,
+      "zero_action_steer_residual": 0.0,
+      "init_action_jacobian_erank_of_6": 5.867
+    },
+    "v2_full_simbav2": {
+      "pose_shortcut_leak_into_c_sys": 0.0,
+      "product_sphere_norm_err": 3.8e-06,
+      "zero_action_steer_residual": 0.0,
+      "init_action_jacobian_erank_of_6": 5.893
+    }
+  },
+  "cudagraph_smoke": {
+    "v2_base_fixes": {
+      "nan_count": 0,
+      "max_unit_weight_norm_err": 0.0,
+      "boundary_phys_gn": 0.02847,
+      "boundary_val_gn_proj": 0.0,
+      "val_to_phys_gn_ratio": 0.0,
+      "grad_norms_enc_crit_act": [
+        3.5824,
+        0.9583,
+        0.0538
+      ],
+      "w_horizons": [
+        0.3935,
+        0.2713,
+        0.1492,
+        0.186
+      ],
+      "lam_phys": 0.2761,
+      "c_sys_erank_pct": 47.83,
+      "h_erank_pct": 6.6,
+      "steer_to_drift_ratio": 0.2871
+    },
+    "v2_rel_grad_iso": {
+      "nan_count": 0,
+      "max_unit_weight_norm_err": 0.0,
+      "boundary_phys_gn": 0.06752,
+      "boundary_val_gn_proj": 0.00396,
+      "val_to_phys_gn_ratio": 0.0586,
+      "grad_norms_enc_crit_act": [
+        12.8006,
+        0.7521,
+        0.0333
+      ],
+      "w_horizons": [
+        0.4012,
+        0.2958,
+        0.1399,
+        0.1631
+      ],
+      "lam_phys": 0.1945,
+      "c_sys_erank_pct": 51.02,
+      "h_erank_pct": 7.32,
+      "steer_to_drift_ratio": 1.4566
+    },
+    "v2_hybrid_simbav2_ctrl": {
+      "nan_count": 0,
+      "max_unit_weight_norm_err": 1e-07,
+      "boundary_phys_gn": 0.05789,
+      "boundary_val_gn_proj": 0.00268,
+      "val_to_phys_gn_ratio": 0.0463,
+      "grad_norms_enc_crit_act": [
+        13.267,
+        1.7896,
+        0.4127
+      ],
+      "w_horizons": [
+        0.3706,
+        0.2884,
+        0.159,
+        0.1821
+      ],
+      "lam_phys": 0.2171,
+      "c_sys_erank_pct": 56.85,
+      "h_erank_pct": 8.79,
+      "steer_to_drift_ratio": 2.2789
+    },
+    "v2_full_simbav2": {
+      "nan_count": 0,
+      "max_unit_weight_norm_err": 1e-07,
+      "boundary_phys_gn": 0.04817,
+      "boundary_val_gn_proj": 0.00229,
+      "val_to_phys_gn_ratio": 0.0475,
+      "grad_norms_enc_crit_act": [
+        7.4115,
+        2.0138,
+        1.4306
+      ],
+      "w_horizons": [
+        0.3526,
+        0.2948,
+        0.1705,
+        0.1821
+      ],
+      "lam_phys": 0.251,
+      "c_sys_erank_pct": 61.55,
+      "h_erank_pct": 9.2,
+      "steer_to_drift_ratio": 2.2984
+    }
+  }
+}
