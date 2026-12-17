@@ -860,6 +860,7 @@ def train_pmcc_unified(
     save_ckpt_dir: Optional[Path] = None,
     results_root: Path = RESULTS_ROOT,
     verbose: bool = True,
+    batch_env: Optional[Any] = None,
 ) -> Dict[str, Any]:
     torch.set_num_threads(1)
     torch.backends.cuda.matmul.allow_tf32 = True
@@ -876,9 +877,14 @@ def train_pmcc_unified(
     use_graph = bool(cfg.use_cuda_graph and device.type == "cuda")
     use_fe = device.type == "cuda"
 
-    envs = [make_env(task_id, seed=seed * 10_000 + 1 + i * 997) for i in range(N_envs)]
-    obs_dim = int(envs[0].observation_space.shape[0])
-    act_dim = int(envs[0].action_space.shape[0])
+    if batch_env is not None:
+        envs = []
+        obs_dim = int(batch_env.obs_dim)
+        act_dim = int(batch_env.act_dim)
+    else:
+        envs = [make_env(task_id, seed=seed * 10_000 + 1 + i * 997) for i in range(N_envs)]
+        obs_dim = int(envs[0].observation_space.shape[0])
+        act_dim = int(envs[0].action_space.shape[0])
     pd_dim = 2 * obs_dim + 2 * act_dim
 
     obs_rms = RunningMeanStd(shape=(obs_dim,), clip=cfg.obs_clip)
@@ -1373,7 +1379,10 @@ def train_pmcc_unified(
             memory.insert_batch(zm, am, y20 - q0)
 
     rng = np.random.default_rng(seed * 7919 + 31)
-    obs_np = np.stack([env.reset(seed=seed * 10_000 + 1 + i * 997)[0] for i, env in enumerate(envs)], axis=0).astype(np.float32)
+    if batch_env is not None:
+        obs_np = batch_env.reset(seed=seed * 10_000 + 1).astype(np.float32)
+    else:
+        obs_np = np.stack([env.reset(seed=seed * 10_000 + 1 + i * 997)[0] for i, env in enumerate(envs)], axis=0).astype(np.float32)
     obs_rms.update(obs_np)
     sync_rms_to_gpu()
 
@@ -1447,24 +1456,30 @@ def train_pmcc_unified(
                     act_np = np.tanh(mu_c.cpu().numpy() + std_c * ar1_eps).astype(np.float32)
                     expl_dev_np = np.mean(np.square(act_np - det_c), axis=-1).astype(np.float32)
 
-            nobs_l, robs_l, rew_l, term_l, done_l = [], [], [], [], []
-            for i, env in enumerate(envs):
-                no_i, r_i, term_i, trunc_i, _ = env.step(act_np[i])
-                di = bool(term_i or trunc_i)
-                nobs_l.append(no_i)
-                rew_l.append(float(r_i))
-                term_l.append(1.0 if term_i else 0.0)
-                done_l.append(di)
-                if di:
-                    robs_l.append(env.reset()[0])
-                    ar1_eps[i] = rng.standard_normal((act_dim,)).astype(np.float32)
-                else:
-                    robs_l.append(no_i)
+            if batch_env is not None:
+                nobs_np, robs_np, rew_np, term_np, done_np = batch_env.step(act_np)
+                n_done = int(np.sum(done_np))
+                if n_done > 0:
+                    ar1_eps[done_np] = rng.standard_normal((n_done, act_dim)).astype(np.float32)
+            else:
+                nobs_l, robs_l, rew_l, term_l, done_l = [], [], [], [], []
+                for i, env in enumerate(envs):
+                    no_i, r_i, term_i, trunc_i, _ = env.step(act_np[i])
+                    di = bool(term_i or trunc_i)
+                    nobs_l.append(no_i)
+                    rew_l.append(float(r_i))
+                    term_l.append(1.0 if term_i else 0.0)
+                    done_l.append(di)
+                    if di:
+                        robs_l.append(env.reset()[0])
+                        ar1_eps[i] = rng.standard_normal((act_dim,)).astype(np.float32)
+                    else:
+                        robs_l.append(no_i)
 
-            nobs_np, robs_np = np.stack(nobs_l).astype(np.float32), np.stack(robs_l).astype(np.float32)
-            rew_np = np.asarray(rew_l, dtype=np.float32)
-            term_np = np.asarray(term_l, dtype=np.float32)
-            done_np = np.asarray(done_l, dtype=bool)
+                nobs_np, robs_np = np.stack(nobs_l).astype(np.float32), np.stack(robs_l).astype(np.float32)
+                rew_np = np.asarray(rew_l, dtype=np.float32)
+                term_np = np.asarray(term_l, dtype=np.float32)
+                done_np = np.asarray(done_l, dtype=bool)
             if np.any(~done_np):
                 delta_rms.update(nobs_np[~done_np] - obs_np[~done_np])
             obs_rms.update(robs_np)
@@ -1503,8 +1518,11 @@ def train_pmcc_unified(
         if env_steps >= budget_steps and checkpoints[-1]["step"] != budget_steps:
             checkpoints.append(do_eval(budget_steps))
 
-    for env in envs:
-        env.close()
+    if batch_env is not None:
+        batch_env.close()
+    else:
+        for env in envs:
+            env.close()
 
     mh_probe = probe_pmcc_unified_multi_horizon(task_id, enc_targ, actor_ema, rate_dist, obs_rms, delta_rms, device)
     extra = {

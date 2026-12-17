@@ -4,13 +4,13 @@
   "regime": "Ext1_ManiSkill3_PhysX5_Grasp",
   "seed": 0,
   "budget_steps": 150000,
-  "final_mean_return": 3.7547488398849964,
-  "final_iqm_return": 3.718971189111471,
-  "best_mean_return": 4.356324386782944,
-  "aulc_mean_return": 3.9866764320895522,
-  "aulc_iqm_return": 3.2992369695130037,
+  "final_mean_return": 4.639843245269731,
+  "final_iqm_return": 5.024676018860191,
+  "best_mean_return": 4.639843245269731,
+  "aulc_mean_return": 4.028800354187115,
+  "aulc_iqm_return": 3.513754296407569,
   "final_success_rate": 0.0,
-  "wall_time_sec": 701.72,
+  "wall_time_sec": 836.05,
   "config": {
     "algo_name": "simbav2_sac",
     "scale_tag": "1M",
@@ -52,9 +52,9 @@
   "extra_metrics": {
     "total_trainable_params": 1197273,
     "actual_utd": 1.0,
-    "total_grad_updates": 115040,
+    "total_grad_updates": 145040,
     "nan_detected": false,
-    "sps": 171.0
+    "final_sps": 179.2
   },
   "checkpoints": [
     {
@@ -154,6 +154,28 @@
       "median_return": 3.8021275512874126,
       "min_return": 1.221354965120554,
       "max_return": 6.39698401838541,
+      "mean_length": 50.0,
+      "success_rate": 0.0
+    },
+    {
+      "step": 150000,
+      "wall_time_sec": 836.05,
+      "eval_sec": 2.09,
+      "sps": 179.4,
+      "critic_loss": 1.2213,
+      "actor_loss": -0.559,
+      "alpha": 0.00119,
+      "q_mean": 26.061,
+      "s_ret": 46.874,
+      "policy_log_std": -0.622,
+      "critic_grad_norm": 1.177,
+      "actor_grad_norm": 0.017,
+      "mean_return": 4.639843245269731,
+      "iqm_return": 5.024676018860191,
+      "std_return": 1.6518029265404124,
+      "median_return": 5.221895344555378,
+      "min_return": 0.9644758049398661,
+      "max_return": 6.624029077589512,
       "mean_length": 50.0,
       "success_rate": 0.0
     }

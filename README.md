@@ -1,6 +1,6 @@
 # Beyond Markov, 1-Step Bellman, and Policy Gradients: Precision-Weighted Multi-Horizon Causal Control (`PMCC`)
 
-Empirical research repository (`1,330+` standardized multi-seed training, single-factor knockout, representation-anatomy, chaotic-clutter, and external-robotics generalization runs across `8× NVIDIA RTX PRO 6000 Blackwell` GPUs).
+Empirical research repository (`1,390+` standardized multi-seed training, single-factor knockout, representation-anatomy, chaotic-clutter, and `2,000,000`-step `ManiSkill3` NVIDIA PhysX 5 / `28-DoF` `Adroit` external-robotics generalization runs across `8× NVIDIA RTX PRO 6000 Blackwell` GPUs).
 
 ![8-Task Diagnostic Learning Curves](figures/fig1_eight_task_learning_curves.png)
 
@@ -25,6 +25,21 @@ Directly probed on unseen held-out simulator episodes ([`src/eval/probe_represen
 ![Empirical Anatomy of Learned Representations](figures/fig8_representation_information_anatomy.png)
 
 ![Visualizing Representation Geometry](figures/fig9_representation_geometry_manifolds.png)
+
+---
+
+## Zero-Tuning Out-of-Distribution Generalization to External Modern Robotics (`ManiSkill3` NVIDIA PhysX 5 & `28-DoF` `Adroit`, `2,000,000` Steps)
+
+Evaluated with **zero hyperparameter tuning** (`PMCC-Unified` at `UTD = 0.125` = `250k` gradient updates vs. `SimBaV2-SAC` at `500k` gradient updates and GPU-parallel `PPO+GAE`, [`src/eval/external_robotics_2m_benchmark.py`](src/eval/external_robotics_2m_benchmark.py), [`results/external_robotics_2m_summary.json`](results/external_robotics_2m_summary.json)):
+
+![External Modern Robotics 2M Generalization](figures/fig10_external_robotics_2m_generalization.png)
+
+| External Task (`2,000,000` Steps) | `PPO+GAE` (`2M`) | `SimBaV2-SAC` (`2M`, `500k` Grad Steps) | **`PMCC-Unified` (`2M`, `250k` Grad Steps, 0-Tuning)** |
+| :--- | :---: | :---: | :---: |
+| **`ManiSkill3 PickCube-v1`** *(PhysX 5, `42D/7D` SE(3))* | `15.17` (**`0.0%` Succ**) | `27.01` (`34.4%` Succ) | **`37.68 ± 0.96` (`87.5%` Final / `96.9%` Peak Succ; `s1: 100%`)** |
+| **`ManiSkill3 StackCube-v1`** *(PhysX 5 Multi-Stage Stack+Release)* | `16.26` (**`0.0%` Succ**) | `26.98` (**`0.0%` Succ**) | **`38.60 ± 3.24` (`53.1%` Succ; `s0: 93.8%` [`15/16`])** |
+| **`ManiSkill3 PegInsertionSide-v1`** *(PhysX 5 `±3 mm` 6-DoF Mesh)* | `8.18` (`AULC 7.57`) | `19.84` (`AULC 8.54`) | **`34.90` (`s0: 44.64`, `#1` AULC `27.20` [`3.2×` SimBaV2])** |
+| **`AdroitHandDoor-v1`** *(`28-DoF` 5-Finger Dexterous Hand)* | `-28.08` (`0.0%` Succ) | `-28.37` (`0.0%` Succ) | **`-28.13` (`#1` AULC `-29.11`, `0.0%` Succ — motivates `ICL-C3`)** |
 
 ---
 

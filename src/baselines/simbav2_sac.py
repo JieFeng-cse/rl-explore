@@ -623,6 +623,7 @@ def train_simbav2_sac(
     save_results: bool = True,
     results_root: Path = RESULTS_ROOT,
     verbose: bool = True,
+    batch_env: Optional[Any] = None,
 ) -> Dict[str, Any]:
     if task_id not in TASK_SPECS:
         raise ValueError(f"Unknown task_id={task_id}. Expected one of {ALL_TASKS}")
@@ -646,9 +647,14 @@ def train_simbav2_sac(
     use_graph = bool(cfg.use_cuda_graph and device.type == "cuda")
     use_foreach = device.type == "cuda"
 
-    envs = [make_env(task_id, seed=seed * 10_000 + 1 + i * 997) for i in range(num_envs)]
-    obs_dim = int(envs[0].observation_space.shape[0])
-    act_dim = int(envs[0].action_space.shape[0])
+    if batch_env is not None:
+        envs = []
+        obs_dim = int(batch_env.obs_dim)
+        act_dim = int(batch_env.act_dim)
+    else:
+        envs = [make_env(task_id, seed=seed * 10_000 + 1 + i * 997) for i in range(num_envs)]
+        obs_dim = int(envs[0].observation_space.shape[0])
+        act_dim = int(envs[0].action_space.shape[0])
 
     target_entropy_per_dim = float(
         max(
@@ -838,9 +844,12 @@ def train_simbav2_sac(
             run_learner_cycle()
         return g
 
-    obs = np.stack([e.reset(seed=seed * 10_000 + 1 + i * 997)[0] for i, e in enumerate(envs)], axis=0).astype(
-        np.float32
-    )
+    if batch_env is not None:
+        obs = batch_env.reset(seed=seed * 10_000 + 1).astype(np.float32)
+    else:
+        obs = np.stack([e.reset(seed=seed * 10_000 + 1 + i * 997)[0] for i, e in enumerate(envs)], axis=0).astype(
+            np.float32
+        )
     obs_rms.update(obs)
     sync_rms_to_gpu()
 
@@ -873,7 +882,10 @@ def train_simbav2_sac(
         chunk_steps = min(int(cfg.collect_steps_per_env), (budget_steps - env_steps) // num_envs)
         for _ in range(chunk_steps):
             if env_steps < effective_warmup:
-                acts = np.stack([e.action_space.sample() for e in envs], axis=0).astype(np.float32)
+                if batch_env is not None:
+                    acts = np.random.uniform(-1.0, 1.0, size=(num_envs, act_dim)).astype(np.float32)
+                else:
+                    acts = np.stack([e.action_space.sample() for e in envs], axis=0).astype(np.float32)
             else:
                 with torch.no_grad():
                     no_t = torch.clamp(
@@ -884,22 +896,29 @@ def train_simbav2_sac(
                     acts_t, _, _ = actor.sample(no_t)
                     acts = acts_t.cpu().numpy().astype(np.float32)
 
-            for i, e in enumerate(envs):
-                no, r, term, trunc, _ = e.step(acts[i])
-                next_obs_buf[i] = no
-                rew_buf[i] = float(r)
-                term_buf[i] = 1.0 if term else 0.0
-                done_buf[i] = bool(term or trunc)
-                rms_staging.append(no)
+            if batch_env is not None:
+                nobs_np, robs_np, rew_np, term_np, _ = batch_env.step(acts)
+                buffer.add_batch(obs, acts, rew_np, nobs_np, term_np)
+                obs = robs_np
+                obs_rms.update(robs_np)
+                sync_rms_to_gpu()
+            else:
+                for i, e in enumerate(envs):
+                    no, r, term, trunc, _ = e.step(acts[i])
+                    next_obs_buf[i] = no
+                    rew_buf[i] = float(r)
+                    term_buf[i] = 1.0 if term else 0.0
+                    done_buf[i] = bool(term or trunc)
+                    rms_staging.append(no)
 
-            buffer.add_batch(obs, acts, rew_buf, next_obs_buf, term_buf)
-            obs = next_obs_buf.copy()
+                buffer.add_batch(obs, acts, rew_buf, next_obs_buf, term_buf)
+                obs = next_obs_buf.copy()
 
-            for i, d_flag in enumerate(done_buf):
-                if d_flag:
-                    ro, _ = envs[i].reset()
-                    obs[i] = ro
-                    rms_staging.append(ro)
+                for i, d_flag in enumerate(done_buf):
+                    if d_flag:
+                        ro, _ = envs[i].reset()
+                        obs[i] = ro
+                        rms_staging.append(ro)
 
             env_steps += num_envs
 
@@ -989,8 +1008,11 @@ def train_simbav2_sac(
                 )
             next_eval_step += eval_interval
 
-    for e in envs:
-        e.close()
+    if batch_env is not None:
+        batch_env.close()
+    else:
+        for e in envs:
+            e.close()
 
     total_wall = float(time.perf_counter() - t_start)
     out_path = None
