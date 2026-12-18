@@ -39,7 +39,7 @@ Evaluated with **zero hyperparameter tuning** (`PMCC-Unified` at `UTD = 0.125` =
 | **`ManiSkill3 PickCube-v1`** *(PhysX 5, `42D/7D` SE(3))* | `15.17` (**`0.0%` Succ**) | `27.01` (`34.4%` Succ) | **`37.68 ± 0.96` (`87.5%` Final / `96.9%` Peak Succ; `s1: 100%`)** |
 | **`ManiSkill3 StackCube-v1`** *(PhysX 5 Multi-Stage Stack+Release)* | `16.26` (**`0.0%` Succ**) | `26.98` (**`0.0%` Succ**) | **`38.60 ± 3.24` (`53.1%` Succ; `s0: 93.8%` [`15/16`])** |
 | **`ManiSkill3 PegInsertionSide-v1`** *(PhysX 5 `±3 mm` 6-DoF Mesh)* | `8.18` (`AULC 7.57`) | `19.84` (`AULC 8.54`) | **`34.90` (`s0: 44.64`, `#1` AULC `27.20` [`3.2×` SimBaV2])** |
-| **`AdroitHandDoor-v1`** *(`28-DoF` 5-Finger Dexterous Hand)* | `-28.08` (`0.0%` Succ) | `-28.37` (`0.0%` Succ) | **`-28.13` (`#1` AULC `-29.11`, `0.0%` Succ — motivates `ICL-C3`)** |
+| **`AdroitHandDoor`** *(`28-DoF`, PR #220 reward fix)* | **`2,666.6` (`96.9%` Succ)** | `1,476.0` (`46.9%`; `Pk 96.9%`, `#1` AULC) | `1,556.3` (`50.0%`; `s1 100%`, `s0 0%` — slowest discovery) |
 
 ---
 

@@ -393,10 +393,12 @@ if __name__ == "__main__":
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--budget", type=int, default=2_000_000)
     ap.add_argument("--eval-interval", type=int, default=250_000)
+    ap.add_argument("--gpus", type=str, default="0,1,2,3,4,5,6,7")
     args = ap.parse_args()
 
     tasks_all = list(EXTERNAL_SPECS.keys())
     algos_all = ["ppo_gae_2m", "simbav2_sac_2m", "pmcc_u_2m"]
+    gpu_list = [int(x) for x in args.gpus.split(",") if x.strip()]
 
     if args.mode == "worker":
         run_2m_worker(args.algo, args.task, args.seed, args.budget, args.eval_interval)
@@ -407,7 +409,7 @@ if __name__ == "__main__":
             tasks=tasks_all,
             algos=algos_all,
             seeds=[0, 1],
-            gpus=[0, 1, 2, 3, 4, 5, 6, 7],
+            gpus=gpu_list,
             slots_per_gpu=3,
             budget=args.budget,
             eval_interval=args.eval_interval,

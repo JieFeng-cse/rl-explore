@@ -138,7 +138,32 @@ def make_external_or_suite_env(task_id: str, seed: int = 0) -> gym.Env:
 
         gym.register_envs(gymnasium_robotics)
         raw = gym.make("AdroitHandDoor-v1")
-        return CanonicalExternalRoboticsWrapper(raw, seed=seed)
+
+        class AdroitDoorPR220FixWrapper(gym.Wrapper):
+            """
+            Applies the official Farama Gymnasium-Robotics PR #220 (`AdroitHandDoor-v2` / original `mjrl` `door-v0`)
+            reward sign fix for `gymnasium-robotics==1.4.2`, replacing `+0.1 * ||palm - handle||` with
+            `-0.1 * ||palm - handle||` while keeping all physics, observations, actions, and bonuses identical.
+            """
+
+            def step(self, action):
+                obs, _, terminated, truncated, info = self.env.step(action)
+                uw = self.env.unwrapped
+                goal_distance = float(uw.data.qpos[uw.door_hinge_addrs])
+                handle_pos = uw.data.site_xpos[uw.handle_site_id].ravel()
+                palm_pos = uw.data.site_xpos[uw.grasp_site_id].ravel()
+                rew = -0.1 * float(np.linalg.norm(palm_pos - handle_pos))
+                rew += -0.1 * (goal_distance - 1.57) * (goal_distance - 1.57)
+                rew += -1e-5 * float(np.sum(uw.data.qvel ** 2))
+                if goal_distance > 0.2:
+                    rew += 2.0
+                if goal_distance > 1.0:
+                    rew += 8.0
+                if goal_distance > 1.35:
+                    rew += 10.0
+                return obs, float(rew), terminated, truncated, info
+
+        return CanonicalExternalRoboticsWrapper(AdroitDoorPR220FixWrapper(raw), seed=seed)
 
     raise ValueError(f"Unknown external task_id={task_id}")
 
@@ -361,10 +386,12 @@ if __name__ == "__main__":
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--budget", type=int, default=None)
     ap.add_argument("--eval-interval", type=int, default=None)
+    ap.add_argument("--gpus", type=str, default="0,1,2,3,4,5,6,7")
     args = ap.parse_args()
 
     all_ext_tasks = list(EXTERNAL_SPECS.keys())
     all_ext_algos = ["ppo_gae", "simbav2_sac", "pmcc_u"]
+    gpu_list = [int(x) for x in args.gpus.split(",") if x.strip()]
 
     if args.mode == "worker":
         run_single_worker(args.algo, args.task, args.seed, args.budget, args.eval_interval)
@@ -375,7 +402,7 @@ if __name__ == "__main__":
             tasks=all_ext_tasks,
             algos=all_ext_algos,
             seeds=[0, 1, 2],
-            gpus=[0, 1, 2, 3, 4, 5, 6, 7],
+            gpus=gpu_list,
             slots_per_gpu=5,
             budget=args.budget,
             eval_interval=args.eval_interval,
