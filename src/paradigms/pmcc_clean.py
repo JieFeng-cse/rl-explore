@@ -91,7 +91,47 @@ VALID_CLEAN_ARMS = (
     "g4_no_pess_clamp",
     "g5_no_jump",
     "g6_no_mve_rollout",
+    # Live-Actor Multi-Step BPTT + Median Action-Grad Capping (`c17_bptt_seq`) & Re-Anchored Knockouts (`h1..h5`):
+    "c17_bptt_seq",
+    "h1_no_v_rep",
+    "h2_no_sys_id",
+    "h3_ema_rollout",
+    "h4_no_jump",
+    "h5_no_mve_rollout",
 )
+
+
+class _MedianClipActionGradFn(torch.autograd.Function):
+    """
+    CUDAGraph-safe per-sample BPTT action-gradient norm capping relative to batch median.
+    Leaves forward values 100% unbiased while filtering stiff-contact / OOD model Jacobian spikes in backward.
+    Computes medians separately across the stochastic half `[:B]` and deterministic half `[B:]`.
+    """
+
+    @staticmethod
+    def forward(ctx: Any, act: torch.Tensor, clip_mult: float) -> torch.Tensor:
+        ctx.clip_mult = float(clip_mult)
+        return act
+
+    @staticmethod
+    def backward(ctx: Any, grad_out: torch.Tensor) -> Tuple[torch.Tensor, None]:
+        gn = torch.linalg.vector_norm(grad_out, dim=-1, keepdim=True)
+        n_tot = grad_out.shape[-2]
+        n_half = n_tot // 2
+        if n_half >= 2 and (2 * n_half == n_tot):
+            gn_s, gn_d = gn[..., :n_half, :], gn[..., n_half:, :]
+            med_s = torch.sort(gn_s, dim=-2).values[..., n_half // 2 : n_half // 2 + 1, :]
+            med_d = torch.sort(gn_d, dim=-2).values[..., n_half // 2 : n_half // 2 + 1, :]
+            med = torch.cat([med_s.expand_as(gn_s), med_d.expand_as(gn_d)], dim=-2)
+        else:
+            med = torch.sort(gn, dim=-2).values[..., n_tot // 2 : n_tot // 2 + 1, :].expand_as(gn)
+        cap = ctx.clip_mult * med + 1e-6
+        scale = torch.clamp(cap / (gn + 1e-6), max=1.0)
+        return grad_out * scale, None
+
+
+def median_clip_action_grad(act: torch.Tensor, clip_mult: float = 3.0) -> torch.Tensor:
+    return _MedianClipActionGradFn.apply(act, clip_mult)
 
 
 def off_diag_corr_loss(z: torch.Tensor, eps: float = 1e-5) -> torch.Tensor:
@@ -178,8 +218,19 @@ class PMCCCleanConfig:
         return self.arm in ("c3_clean_3step", "c4_clean_1step")
 
     @property
-    def _is_c15_family(self) -> bool:
+    def _is_c17_family(self) -> bool:
         return self.arm in (
+            "c17_bptt_seq",
+            "h1_no_v_rep",
+            "h2_no_sys_id",
+            "h3_ema_rollout",
+            "h4_no_jump",
+            "h5_no_mve_rollout",
+        )
+
+    @property
+    def _is_c15_family(self) -> bool:
+        return self._is_c17_family or self.arm in (
             "c15_resolved",
             "c16_curiosity",
             "g1_no_v_rep",
@@ -217,7 +268,7 @@ class PMCCCleanConfig:
 
     @property
     def use_sys_id(self) -> bool:
-        if self.arm in ("k3_no_sys_id", "f3_no_sys_id", "g3_no_sys_id"):
+        if self.arm in ("k3_no_sys_id", "f3_no_sys_id", "g3_no_sys_id", "h2_no_sys_id"):
             return False
         return self._is_c14_family or self._is_c13_family or self.arm in (
             "c5_core_plus",
@@ -232,7 +283,7 @@ class PMCCCleanConfig:
 
     @property
     def use_alpha_jump(self) -> bool:
-        if self.arm in ("k5_no_jump", "f5_no_jump", "g5_no_jump"):
+        if self.arm in ("k5_no_jump", "f5_no_jump", "g5_no_jump", "h4_no_jump"):
             return False
         return self._is_c14_family or self._is_c13_family or self.arm in (
             "c3_clean_3step",
@@ -306,11 +357,15 @@ class PMCCCleanConfig:
 
     @property
     def use_c14_v_rep_grad(self) -> bool:
-        return self._is_c14_family and (self.arm not in ("f1_no_v_rep", "g1_no_v_rep"))
+        return self._is_c14_family and (self.arm not in ("f1_no_v_rep", "g1_no_v_rep", "h1_no_v_rep"))
 
     @property
     def use_c14_inv_phys(self) -> bool:
-        return self._is_c14_family and (self.arm not in ("f2_no_inv_phys", "g2_no_inv_phys"))
+        return self._is_c14_family and (not self._is_c17_family) and (self.arm not in ("f2_no_inv_phys", "g2_no_inv_phys"))
+
+    @property
+    def use_live_bptt_seq(self) -> bool:
+        return self._is_c17_family and (self.arm != "h3_ema_rollout")
 
     @property
     def use_c15_resolved_fixes(self) -> bool:
@@ -332,7 +387,7 @@ class PMCCCleanConfig:
 
     @property
     def use_mve_actor_rollout(self) -> bool:
-        return self.arm not in ("k6_no_mve_rollout", "f6_no_mve_rollout", "g6_no_mve_rollout")
+        return self.arm not in ("k6_no_mve_rollout", "f6_no_mve_rollout", "g6_no_mve_rollout", "h5_no_mve_rollout")
 
     @property
     def track_pol_arc(self) -> bool:
@@ -347,6 +402,8 @@ class PMCCCleanConfig:
 
     @property
     def phys_horizon(self) -> int:
+        if self.use_live_bptt_seq:
+            return 5
         return 1 if self.arm == "c4_clean_1step" else 3
 
     @property
@@ -1387,16 +1444,56 @@ def train_pmcc_clean(
         z0_ens = z0_det.unsqueeze(0).expand(M, -1, -1)
         a0_ens = a0_in.unsqueeze(0).expand(M, -1, -1)
 
-        z1, r0_log, c0_log = encoder.step_physics(z0_ens, a0_ens)
-        r0, c0 = rew_dist.decode(r0_log), torch.sigmoid(c0_log)
-        v1, vd1 = encoder.predict_v_ctrl_mean_and_diff(z1, val_dist)
-        g1 = r0 + cfg.gamma * c0 * v1
-
         if K_phys == 1 or encoder.kin_decoder is None:
-            g_ens = g1
+            z1, r0_log, c0_log = encoder.step_physics(z0_ens, a0_ens)
+            r0, c0 = rew_dist.decode(r0_log), torch.sigmoid(c0_log)
+            v1, vd1 = encoder.predict_v_ctrl_mean_and_diff(z1, val_dist)
+            g_ens = r0 + cfg.gamma * c0 * v1
             vd_mean = (cfg.gamma * c0 * vd1).mean(dim=0)
             disagree = z1.var(dim=0, unbiased=False).mean(dim=-1)
+        elif cfg.use_live_bptt_seq:
+            # SuperMimic-style Live-Actor Multi-Step BPTT (`K_phys = 5`) + Per-Sample Median Action-Grad Capping
+            z_k = z0_ens
+            a_prev1_k = a_prev1_in.unsqueeze(0).expand(M, -1, -1)
+            a_prev_exec = a0_ens
+            cum_rew = torch.zeros((M, N_in), dtype=z0_det.dtype, device=z0_det.device)
+            cum_disc = torch.ones((M, N_in), dtype=z0_det.dtype, device=z0_det.device)
+            g_acc = torch.zeros((M, N_in), dtype=z0_det.dtype, device=z0_det.device)
+            vd_acc = torch.zeros((M, N_in), dtype=z0_det.dtype, device=z0_det.device)
+            dis_acc = torch.zeros((N_in,), dtype=z0_det.dtype, device=z0_det.device)
+            w_sum = 0.0
+            for k_step in range(K_phys):
+                if k_step == 0:
+                    z_in = z_k
+                    a_k = median_clip_action_grad(a0_ens, 3.0)
+                else:
+                    z_in = scale_grad(z_k, 0.85)
+                    kin_k = encoder.kin_decoder(z_in)
+                    u_k = torch.cat([kin_k, a_prev_exec, a_prev1_k], dim=-1)
+                    s_k_flat = torch.cat([u_k, encoder.c_align * z_in], dim=-1).reshape(M * N_in, -1)
+                    mu_k, _ = actor(s_k_flat)
+                    a_k = median_clip_action_grad(torch.tanh(mu_k).view(M, N_in, act_dim), 3.0)
+                    a_prev1_k = a_prev_exec
+                z_next_k, rk_log, ck_log = encoder.step_physics(z_in, a_k)
+                rk, ck = rew_dist.decode(rk_log), torch.sigmoid(ck_log)
+                cum_rew = cum_rew + cum_disc * rk
+                cum_disc = cum_disc * (cfg.gamma * ck)
+                vk, vdk = encoder.predict_v_ctrl_mean_and_diff(z_next_k, val_dist)
+                wk = 0.90 ** k_step
+                w_sum += wk
+                g_acc = g_acc + wk * (cum_rew + cum_disc * vk)
+                vd_acc = vd_acc + wk * (cum_disc * vdk)
+                dis_acc = dis_acc + z_next_k.var(dim=0, unbiased=False).mean(dim=-1)
+                a_prev_exec = a_k
+                z_k = z_next_k
+            g_ens = g_acc / w_sum
+            vd_mean = (vd_acc / w_sum).mean(dim=0)
+            disagree = dis_acc / float(K_phys)
         else:
+            z1, r0_log, c0_log = encoder.step_physics(z0_ens, a0_ens)
+            r0, c0 = rew_dist.decode(r0_log), torch.sigmoid(c0_log)
+            v1, vd1 = encoder.predict_v_ctrl_mean_and_diff(z1, val_dist)
+            g1 = r0 + cfg.gamma * c0 * v1
             ap1_ens = a_prev1_in.unsqueeze(0).expand(M, -1, -1)
             z1_in = scale_grad(z1, 0.85)
             kin1 = encoder.kin_decoder(z1_in)
@@ -1934,7 +2031,12 @@ def train_pmcc_clean(
                     sig_q_sq = ev_act_q["ens_var"].detach() + 2e-4
                     sig_p_sq = var_phys_2b.detach() + 2e-4
                     raw_lam = sig_q_sq / (sig_q_sq + sig_p_sq)
-                    lam_2b = raw_lam if cfg.no_pess else torch.clamp(raw_lam, 0.15, 0.65)
+                    if cfg._is_c17_family:
+                        lam_2b = torch.clamp(raw_lam, max=0.65)
+                    elif cfg.no_pess:
+                        lam_2b = raw_lam
+                    else:
+                        lam_2b = torch.clamp(raw_lam, 0.15, 0.65)
                     lam_phys_mean = lam_2b.mean()
 
                 j_2b = (1.0 - lam_2b) * q_dir_2b + lam_2b * q_phys_2b
@@ -1972,7 +2074,7 @@ def train_pmcc_clean(
                 # Plateau-gated controllable curiosity (`+0.15 * disagree / sqrt(s_raw^2 + 1)`):
                 # active when extrinsic value spread `s_raw << 1`, vanishes automatically as task reward appears (`s_raw >> 1`).
                 pess_term = -0.15 * (disagree / denom)
-            elif cfg.no_pess:
+            elif cfg.no_pess or cfg._is_c17_family:
                 pess_term = torch.zeros_like(disagree)
             elif cfg.use_c15_resolved_fixes:
                 # Bounded pessimism (`<= 0.075` in normalized advantage units) so mid-episode physics shifts (`disagree > 1`)

@@ -1,7 +1,7 @@
 # All User Prompts — RL Exploration & PMCC Evolution
 
 - **Conversation ID:** `f5dfc86f-78b7-41e9-8f9b-77d419602335`
-- **Total Explicit User Prompts:** `205`
+- **Total Explicit User Prompts:** `209`
 
 ---
 
@@ -828,3 +828,19 @@ yes continue the evolve
 ### Prompt #205 (`2026-12-24T23:38:43Z`, step `4052`)
 
 for out world model, it is a ssm or what?
+
+### Prompt #206 (`2026-12-24T23:41:18Z`, step `4060`)
+
+is it fair and possible to compare to the recent supermimic
+
+### Prompt #207 (`2026-12-24T23:43:48Z`, step `4070`)
+
+does that method can give use some hints to improve our method
+
+### Prompt #208 (`2026-12-24T23:50:08Z`, step `4076`)
+
+也是，
+
+### Prompt #209 (`2026-12-24T23:50:14Z`, step `4079`)
+
+yes, test it
