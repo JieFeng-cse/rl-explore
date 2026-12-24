@@ -1186,5 +1186,23 @@
     "step_index": 3945,
     "created_at": "2026-12-24T21:59:07Z",
     "prompt": "solvet the problem"
+  },
+  {
+    "prompt_number": 199,
+    "step_index": 4008,
+    "created_at": "2026-12-24T22:23:23Z",
+    "prompt": "why we need the controllability and bounded shift pessimism?"
+  },
+  {
+    "prompt_number": 200,
+    "step_index": 4013,
+    "created_at": "2026-12-24T22:29:43Z",
+    "prompt": "why it blurs out, we want the causal relationship right? I think there is ways to make the value low for unseen states for critic"
+  },
+  {
+    "prompt_number": 201,
+    "step_index": 4018,
+    "created_at": "2026-12-24T22:32:38Z",
+    "prompt": "I dont think learning only the residual change is the solution, change has a lot more noise and is harder to learn, we tried the action recovery, why it is dropped. I think there is better systematic way to do the second point in the literature"
   }
 ]

@@ -1,7 +1,7 @@
 # All User Prompts — RL Exploration & PMCC Evolution
 
 - **Conversation ID:** `f5dfc86f-78b7-41e9-8f9b-77d419602335`
-- **Total Explicit User Prompts:** `198`
+- **Total Explicit User Prompts:** `201`
 
 ---
 
@@ -800,3 +800,15 @@ one sentence each plain language，good news and bad news
 ### Prompt #198 (`2026-12-24T21:59:07Z`, step `3945`)
 
 solvet the problem
+
+### Prompt #199 (`2026-12-24T22:23:23Z`, step `4008`)
+
+why we need the controllability and bounded shift pessimism?
+
+### Prompt #200 (`2026-12-24T22:29:43Z`, step `4013`)
+
+why it blurs out, we want the causal relationship right? I think there is ways to make the value low for unseen states for critic
+
+### Prompt #201 (`2026-12-24T22:32:38Z`, step `4018`)
+
+I dont think learning only the residual change is the solution, change has a lot more noise and is harder to learn, we tried the action recovery, why it is dropped. I think there is better systematic way to do the second point in the literature
