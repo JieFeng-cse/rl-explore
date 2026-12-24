@@ -1,7 +1,7 @@
 # All User Prompts — RL Exploration & PMCC Evolution
 
 - **Conversation ID:** `f5dfc86f-78b7-41e9-8f9b-77d419602335`
-- **Total Explicit User Prompts:** `201`
+- **Total Explicit User Prompts:** `204`
 
 ---
 
@@ -812,3 +812,15 @@ why it blurs out, we want the causal relationship right? I think there is ways t
 ### Prompt #201 (`2026-12-24T22:32:38Z`, step `4018`)
 
 I dont think learning only the residual change is the solution, change has a lot more noise and is harder to learn, we tried the action recovery, why it is dropped. I think there is better systematic way to do the second point in the literature
+
+### Prompt #202 (`2026-12-24T22:36:23Z`, step `4028`)
+
+I am not convinced by your way to learn better causal, for the paper, only old papers? do they work under our current critic design? I dont want to redo everything
+
+### Prompt #203 (`2026-12-24T22:37:24Z`, step `4038`)
+
+do those problems really hurt performance?
+
+### Prompt #204 (`2026-12-24T22:40:24Z`, step `4044`)
+
+yes continue the evolve
