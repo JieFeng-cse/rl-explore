@@ -64,6 +64,24 @@ VALID_CLEAN_ARMS = (
     "c9_scalefree_unified",
     "c10_scalefree_gamma",
     "c11_scalefree_quartet",
+    "c12_unbiased_snr",
+    "c13_aligned_causal_rep",
+    # Leave-one-out necessity knockouts anchored directly on `c13_aligned_causal_rep`:
+    "k1_no_mh_rep",
+    "k2_no_inv_act",
+    "k3_no_sys_id",
+    "k4_no_pess_clamp",
+    "k5_no_jump",
+    "k6_no_mve_rollout",
+    "k7_no_unbiased_snr",
+    # Full First-Principles Architecture (`c14_first_principles`) + 6 Orthogonal Single-Factor Knockouts (`f1..f6`):
+    "c14_first_principles",
+    "f1_no_v_rep",
+    "f2_no_inv_phys",
+    "f3_no_sys_id",
+    "f4_no_pess_clamp",
+    "f5_no_jump",
+    "f6_no_mve_rollout",
 )
 
 
@@ -133,15 +151,42 @@ class PMCCCleanConfig:
 
     @property
     def no_pess(self) -> bool:
-        return self.arm in ("c2_no_pess", "c3_clean_3step", "c4_clean_1step")
+        return self.arm in ("c2_no_pess", "c3_clean_3step", "c4_clean_1step", "k4_no_pess_clamp", "f4_no_pess_clamp")
 
     @property
     def clean_credit_and_scale(self) -> bool:
         return self.arm in ("c3_clean_3step", "c4_clean_1step")
 
     @property
-    def use_sys_id(self) -> bool:
+    def _is_c14_family(self) -> bool:
         return self.arm in (
+            "c14_first_principles",
+            "f1_no_v_rep",
+            "f2_no_inv_phys",
+            "f3_no_sys_id",
+            "f4_no_pess_clamp",
+            "f5_no_jump",
+            "f6_no_mve_rollout",
+        )
+
+    @property
+    def _is_c13_family(self) -> bool:
+        return self.arm in (
+            "c13_aligned_causal_rep",
+            "k1_no_mh_rep",
+            "k2_no_inv_act",
+            "k3_no_sys_id",
+            "k4_no_pess_clamp",
+            "k5_no_jump",
+            "k6_no_mve_rollout",
+            "k7_no_unbiased_snr",
+        )
+
+    @property
+    def use_sys_id(self) -> bool:
+        if self.arm in ("k3_no_sys_id", "f3_no_sys_id"):
+            return False
+        return self._is_c14_family or self._is_c13_family or self.arm in (
             "c5_core_plus",
             "c6_general",
             "c7_icl_history",
@@ -149,11 +194,14 @@ class PMCCCleanConfig:
             "c9_scalefree_unified",
             "c10_scalefree_gamma",
             "c11_scalefree_quartet",
+            "c12_unbiased_snr",
         )
 
     @property
     def use_alpha_jump(self) -> bool:
-        return self.arm in (
+        if self.arm in ("k5_no_jump", "f5_no_jump"):
+            return False
+        return self._is_c14_family or self._is_c13_family or self.arm in (
             "c3_clean_3step",
             "c4_clean_1step",
             "c5_core_plus",
@@ -163,36 +211,40 @@ class PMCCCleanConfig:
             "c9_scalefree_unified",
             "c10_scalefree_gamma",
             "c11_scalefree_quartet",
+            "c12_unbiased_snr",
         )
 
     @property
     def use_timerfree_general(self) -> bool:
-        return self.arm in (
+        return self._is_c14_family or self._is_c13_family or self.arm in (
             "c6_general",
             "c7_icl_history",
             "c8_scalefree_horizon",
             "c9_scalefree_unified",
             "c10_scalefree_gamma",
             "c11_scalefree_quartet",
+            "c12_unbiased_snr",
         )
 
     @property
     def use_icl_end2end_history(self) -> bool:
-        return self.arm in (
+        return self._is_c14_family or self._is_c13_family or self.arm in (
             "c7_icl_history",
             "c8_scalefree_horizon",
             "c9_scalefree_unified",
             "c10_scalefree_gamma",
             "c11_scalefree_quartet",
+            "c12_unbiased_snr",
         )
 
     @property
     def use_scalefree_horizon(self) -> bool:
-        return self.arm in (
+        return self._is_c14_family or self._is_c13_family or self.arm in (
             "c8_scalefree_horizon",
             "c9_scalefree_unified",
             "c10_scalefree_gamma",
             "c11_scalefree_quartet",
+            "c12_unbiased_snr",
         )
 
     @property
@@ -201,15 +253,60 @@ class PMCCCleanConfig:
 
     @property
     def use_gamma_horizon_arc(self) -> bool:
-        return self.arm in ("c10_scalefree_gamma", "c11_scalefree_quartet")
+        return self._is_c14_family or self._is_c13_family or self.arm in (
+            "c10_scalefree_gamma",
+            "c11_scalefree_quartet",
+            "c12_unbiased_snr",
+        )
 
     @property
     def use_scalefree_quartet(self) -> bool:
-        return self.arm == "c11_scalefree_quartet"
+        return self._is_c14_family or self._is_c13_family or self.arm in ("c11_scalefree_quartet", "c12_unbiased_snr")
+
+    @property
+    def use_direct_policy_agreement(self) -> bool:
+        return self._is_c14_family
+
+    @property
+    def use_regularized_scale(self) -> bool:
+        return self._is_c14_family
+
+    @property
+    def use_c14_v_rep_grad(self) -> bool:
+        return self._is_c14_family and (self.arm != "f1_no_v_rep")
+
+    @property
+    def use_c14_inv_phys(self) -> bool:
+        return self._is_c14_family and (self.arm != "f2_no_inv_phys")
+
+    @property
+    def use_unbiased_snr_credit(self) -> bool:
+        if self.arm == "k7_no_unbiased_snr" or self._is_c14_family:
+            return False
+        return self._is_c13_family or self.arm == "c12_unbiased_snr"
+
+    @property
+    def use_mh_rep_grounding(self) -> bool:
+        return self._is_c13_family and (self.arm != "k1_no_mh_rep")
+
+    @property
+    def use_inv_act_grounding(self) -> bool:
+        return (self._is_c13_family and (self.arm != "k2_no_inv_act")) or self.use_c14_inv_phys
+
+    @property
+    def use_mve_actor_rollout(self) -> bool:
+        return self.arm not in ("k6_no_mve_rollout", "f6_no_mve_rollout")
 
     @property
     def track_pol_arc(self) -> bool:
-        return self.arm in ("c9_scalefree_unified", "c10_scalefree_gamma", "c11_scalefree_quartet")
+        if self._is_c14_family:
+            return False
+        return self._is_c13_family or self.arm in (
+            "c9_scalefree_unified",
+            "c10_scalefree_gamma",
+            "c11_scalefree_quartet",
+            "c12_unbiased_snr",
+        )
 
     @property
     def phys_horizon(self) -> int:
@@ -243,6 +340,8 @@ class CleanStationarySplitEncoder(nn.Module):
         phys_horizon: int = 3,
         use_sys_id: bool = False,
         icl_end2end_history: bool = False,
+        use_mh_rep: bool = False,
+        use_inv_act: bool = False,
         sys_dim: int = 32,
         mh_dim: int = 64,
         hist_hidden: int = 160,
@@ -259,6 +358,8 @@ class CleanStationarySplitEncoder(nn.Module):
         self.phys_horizon = int(phys_horizon)
         self.use_sys_id = bool(use_sys_id)
         self.icl_end2end_history = bool(icl_end2end_history)
+        self.use_mh_rep = bool(use_mh_rep)
+        self.use_inv_act = bool(use_inv_act)
         self.sys_dim = int(sys_dim)
         self.mh_dim = int(mh_dim)
         self.latent_dim = self.sys_dim + self.mh_dim
@@ -336,6 +437,44 @@ class CleanStationarySplitEncoder(nn.Module):
             nn.init.orthogonal_(vch.weight, gain=0.01)
             nn.init.zeros_(vch.bias)
 
+        # 5A. Scale-Free Multi-Horizon Quartet Outcome Head `[z_t, phi_H(n)] -> (rew_rate_logits, alive_logit)` (`0` 255-bin FiLM!)
+        if self.use_mh_rep:
+            self.mh_outcome_head: Optional[nn.Module] = nn.Sequential(
+                nn.Linear(self.latent_dim + 4, dyn_hidden),
+                nn.LayerNorm(dyn_hidden),
+                nn.SiLU(),
+                nn.Linear(dyn_hidden, dyn_hidden),
+                nn.LayerNorm(dyn_hidden),
+                nn.SiLU(),
+                nn.Linear(dyn_hidden, num_bins + 1),
+            )
+            nn.init.orthogonal_(self.mh_outcome_head[0].weight, gain=math.sqrt(2.0))
+            nn.init.zeros_(self.mh_outcome_head[0].bias)
+            nn.init.orthogonal_(self.mh_outcome_head[3].weight, gain=math.sqrt(2.0))
+            nn.init.zeros_(self.mh_outcome_head[3].bias)
+            nn.init.orthogonal_(self.mh_outcome_head[-1].weight, gain=0.01)
+            nn.init.zeros_(self.mh_outcome_head[-1].bias)
+            with torch.no_grad():
+                self.mh_outcome_head[-1].bias[-1] = 2.5
+        else:
+            self.mh_outcome_head = None
+
+        # 5B. Continuous Multi-Step Action-Controllability Head `(z_0, z_k - z_0, e_k) -> a_0 in [-1, 1]^{d_a}` (`0` 65-bin bloat!)
+        if self.use_inv_act:
+            self.register_buffer("k_eye3", torch.eye(3, dtype=torch.float32))
+            self.inv_act_head: Optional[nn.Module] = nn.Sequential(
+                nn.Linear(2 * self.latent_dim + 3, dyn_hidden),
+                nn.LayerNorm(dyn_hidden),
+                nn.SiLU(),
+                nn.Linear(dyn_hidden, act_dim),
+            )
+            nn.init.orthogonal_(self.inv_act_head[0].weight, gain=math.sqrt(2.0))
+            nn.init.zeros_(self.inv_act_head[0].bias)
+            nn.init.orthogonal_(self.inv_act_head[-1].weight, gain=0.1)
+            nn.init.zeros_(self.inv_act_head[-1].bias)
+        else:
+            self.inv_act_head = None
+
     @property
     def ctrl_dim(self) -> int:
         return self.pd_dim + self.latent_dim
@@ -356,6 +495,18 @@ class CleanStationarySplitEncoder(nn.Module):
         z_mh = sphere_norm_fixed(self.enc_proj(self.enc_trunk(torch.cat([u, h_in], dim=-1))), self.mh_radius)
         z_full = torch.cat([c_sys, z_mh], dim=-1)
         return z_full, c_sys, z_mh
+
+    def encode_zmh_detached_hist(self, u: torch.Tensor, h_hist: torch.Tensor) -> torch.Tensor:
+        return sphere_norm_fixed(self.enc_proj(self.enc_trunk(torch.cat([u, h_hist.detach()], dim=-1))), self.mh_radius)
+
+    def forward_inv_act(self, x: torch.Tensor, detach_weights: bool = False) -> torch.Tensor:
+        assert self.inv_act_head is not None
+        l0, ln, act_fn, l1 = self.inv_act_head[0], self.inv_act_head[1], self.inv_act_head[2], self.inv_act_head[3]
+        if detach_weights:
+            h = F.linear(x, l0.weight.detach(), l0.bias.detach())
+            h = F.layer_norm(h, ln.normalized_shape, ln.weight.detach(), ln.bias.detach(), ln.eps)
+            return torch.tanh(F.linear(act_fn(h), l1.weight.detach(), l1.bias.detach()))
+        return torch.tanh(self.inv_act_head(x))
 
     def build_ctrl_state(self, u: torch.Tensor, z_full: torch.Tensor) -> torch.Tensor:
         return torch.cat([u, self.c_align * z_full], dim=-1)
@@ -636,6 +787,107 @@ class CleanMultiHorizonCritic(nn.Module):
         inv_err = 1.0 / (boot_err + subopt_err + drift_err + pos_lag_sq + 0.08)
         return inv_err / torch.sum(inv_err, dim=-1, keepdim=True)
 
+    def scalefree_unbiased_snr_weights(
+        self,
+        sig_boot_sq: torch.Tensor,
+        raw_var_z: torch.Tensor,
+        y_all: torch.Tensor,
+        raw_dev_vec: torch.Tensor,
+        ex_dev_vec: torch.Tensor,
+        pol_arc: torch.Tensor,
+        alive_vec: torch.Tensor,
+        steps_vec: torch.Tensor,
+        gamma: float,
+        s_eff: torch.Tensor,
+    ) -> torch.Tensor:
+        """
+        Horizon-Matched Unbiased Distributional-SNR Scale-Free Precision (`c12_unbiased_snr` / `c13_aligned_causal_rep`):
+          - Keeps irreducible n-step MC variance `0.18 * var_acc` active unconditionally (eliminating upward-noise overestimation).
+          - Computes exact horizon-accumulated innovation std `sigma_delta(n) = sigma_Z * sqrt(1 - gamma^{2(n-1)})`.
+          - Debiases 4-horizon max-operator `y_best` by `0.25 * sigma_delta(n)` and decays stale replay via `pol_arc * var_acc`.
+          - Gates policy-drift relaxation by dimensionless horizon-matched SNR `z_pos = (Y_n - Y_1) / sigma_delta(n)` with `0.20` floor.
+        """
+        s_clamped = torch.clamp(s_eff, min=0.05)
+        inv_s = 1.0 / s_clamped
+        y_1 = y_all[:, 0:1]
+        neg_drop = F.relu(y_1 - y_all) * inv_s
+
+        steps_m1 = torch.clamp(steps_vec - 1.0, min=0.0)
+        gamma2n = gamma ** (2.0 * steps_vec)
+        var_acc = 1.0 - (gamma ** (2.0 * steps_m1))
+
+        pol_arc_col = pol_arc.unsqueeze(-1)
+        sigma_z = torch.sqrt(raw_var_z + (0.04 * s_clamped).pow(2)).unsqueeze(-1)
+        sigma_delta = sigma_z * torch.sqrt(torch.clamp(var_acc, min=0.0))
+        z_pos = (y_all - y_1) / (sigma_delta + 0.04 * s_clamped + 1e-6)
+
+        trust_vec = torch.exp(-0.20 * ex_dev_vec - 0.30 * pol_arc_col * var_acc)
+        trusted_gain = trust_vec * F.relu(y_all - y_1 - 0.25 * sigma_delta)
+        trusted_y = y_1 + trusted_gain
+        y_best = trusted_y.max(dim=-1, keepdim=True).values
+        pos_lag_sq = torch.clamp(((y_best - trusted_y) * inv_s).pow(2), max=1.60)
+
+        nonbreak_gate = 0.20 + 0.80 * torch.sigmoid(2.0 * (1.0 - z_pos))
+        boot_err = gamma2n * alive_vec * sig_boot_sq.unsqueeze(-1) + 0.18 * var_acc
+        crash_subopt = 2.20 * neg_drop * raw_dev_vec
+        alive_subopt = torch.clamp(2.20 * neg_drop * (0.15 + 0.45 * raw_dev_vec + 0.35 * ex_dev_vec), max=3.50)
+        subopt_err = torch.where(alive_vec > 0.5, alive_subopt, crash_subopt)
+        drift_err = 0.75 * nonbreak_gate * pol_arc_col * var_acc
+
+        inv_err = 1.0 / (boot_err + subopt_err + drift_err + pos_lag_sq + 0.08)
+        return inv_err / torch.sum(inv_err, dim=-1, keepdim=True)
+
+    def scalefree_first_principles_weights(
+        self,
+        sig_boot_sq: torch.Tensor,
+        raw_var_z: torch.Tensor,
+        sigma_ep_0: torch.Tensor,
+        y_all: torch.Tensor,
+        raw_dev_vec: torch.Tensor,
+        ex_dev_vec: torch.Tensor,
+        d_pol_vec: torch.Tensor,
+        alive_vec: torch.Tensor,
+        steps_vec: torch.Tensor,
+        gamma: float,
+        s_reg: torch.Tensor,
+    ) -> torch.Tensor:
+        """
+        First-Principles Scale-Free Horizon Precision (`c14_first_principles`):
+          - ZERO clock-age timers (`0` `30k`) and ZERO parameter-drift proxies (`0` `pol_arc`!).
+          - Direct Current-Policy Action Agreement `d_pol_vec` (Student-t / Excess-NLL divergence of the stored
+            trajectory's future continuation actions under `actor_ema` today): identically `0` when matching
+            today's policy (so real on-policy crashes fix overoptimistic critics, and 2M-step optimal demos never decay),
+            while cutting old suboptimal mistakes (`Y^{(n)} < Y^{(1)}` with `d_pol > 0`).
+          - Epistemic twin-error breakthrough margin `sigma_ep` + unconditional `0.18 * var_acc` MC variance.
+        """
+        inv_s = 1.0 / s_reg
+        y_1 = y_all[:, 0:1]
+        neg_drop = F.relu(y_1 - y_all) * inv_s
+
+        steps_m1 = torch.clamp(steps_vec - 1.0, min=0.0)
+        gamma2n = gamma ** (2.0 * steps_vec)
+        var_acc = 1.0 - (gamma ** (2.0 * steps_m1))
+
+        sigma_z = torch.sqrt(raw_var_z + (0.04 * s_reg).pow(2)).unsqueeze(-1)
+        sigma_delta = sigma_z * torch.sqrt(torch.clamp(var_acc, min=0.0))
+        z_pos = (y_all - y_1) / (sigma_delta + 0.04 * s_reg + 1e-6)
+
+        trust_vec = torch.exp(-0.20 * ex_dev_vec - 0.35 * d_pol_vec * var_acc)
+        trusted_gain = trust_vec * F.relu(y_all - y_1 - sigma_ep_0.unsqueeze(-1))
+        trusted_y = y_1 + trusted_gain
+        y_best = trusted_y.max(dim=-1, keepdim=True).values
+        pos_lag_sq = torch.clamp(((y_best - trusted_y) * inv_s).pow(2), max=1.60)
+
+        nonbreak_gate = 0.20 + 0.80 * torch.sigmoid(2.0 * (1.0 - z_pos))
+        boot_err = gamma2n * alive_vec * sig_boot_sq.unsqueeze(-1) + 0.18 * var_acc
+        crash_subopt = 2.20 * neg_drop * (raw_dev_vec + 0.85 * d_pol_vec)
+        alive_subopt = torch.clamp(2.20 * neg_drop * (0.45 * raw_dev_vec + 0.35 * ex_dev_vec + 0.85 * d_pol_vec), max=3.50)
+        subopt_err = torch.where(alive_vec > 0.5, alive_subopt, crash_subopt)
+        drift_err = 0.75 * nonbreak_gate * d_pol_vec * var_acc
+
+        inv_err = 1.0 / (boot_err + subopt_err + drift_err + pos_lag_sq + 0.08)
+        return inv_err / torch.sum(inv_err, dim=-1, keepdim=True)
+
 
 # =============================================================================
 # Fast TorchJIT CPU Evaluator (`1.86e-8` Exact Train-Test Parity, `0` Sys2 Overhead)
@@ -862,6 +1114,15 @@ def sample_scalefree_batch(
         out_batch["h_low"] = _pack_anchor(n_low)
         out_batch["h_high"] = _pack_anchor(n_high)
         out_batch["steps_vec"] = torch.stack([torch.ones_like(n_end), n_low, n_high, n_end], dim=1).float()
+        q_c1 = t_idx + 1
+        q_clow = t_idx + n_low
+        q_chigh = t_idx + n_high
+        out_batch["v_c1"] = (q_c1 <= e).float()
+        out_batch["v_clow"] = (q_clow <= e).float()
+        out_batch["v_chigh"] = (q_chigh <= e).float()
+        out_batch["a_c1"] = buf.act[env_idx, torch.minimum(q_c1, e)]
+        out_batch["a_clow"] = buf.act[env_idx, torch.minimum(q_clow, e)]
+        out_batch["a_chigh"] = buf.act[env_idx, torch.minimum(q_chigh, e)]
     else:
         out_batch["h_mid"] = _pack_anchor(n_mid)
         out_batch["steps_vec"] = torch.stack([torch.ones_like(n_mid), n_mid, n_end], dim=1).float()
@@ -937,6 +1198,8 @@ def train_pmcc_clean(
         phys_horizon=K_phys,
         use_sys_id=cfg.use_sys_id,
         icl_end2end_history=cfg.use_icl_end2end_history,
+        use_mh_rep=cfg.use_mh_rep_grounding,
+        use_inv_act=cfg.use_inv_act_grounding,
         sys_dim=cfg.sys_dim,
         mh_dim=cfg.mh_dim,
         hist_hidden=cfg.hist_hidden_dim,
@@ -1114,10 +1377,13 @@ def train_pmcc_clean(
             u_0 = torch.cat([o_0, d_0, a_prev1_0, a_prev2_0], dim=-1)
 
             h_hist_seq_on = encoder.encode_history_seq(norm_seq_d, seq_act)
-            z_0_on, c_0_on, _ = encoder.encode_z_from_u_and_hist(u_0, h_hist_seq_on[:, 0])
+            z_0_on, c_0_on, zm_0_on = encoder.encode_z_from_u_and_hist(u_0, h_hist_seq_on[:, 0])
 
             with torch.no_grad():
-                if cfg.clean_credit_and_scale:
+                if cfg.use_regularized_scale:
+                    s_raw_0 = torch.minimum(ret_scale_ema, 4.0 * mad_2std_ema)
+                    s_base = torch.sqrt(s_raw_0.pow(2) + 1.0)
+                elif cfg.clean_credit_and_scale:
                     s_base = torch.clamp(mad_2std_ema, min=0.05)
                 elif cfg.use_timerfree_general:
                     # Batch-uniform outlier-capped scale: identical to `ret_scale_ema` on unimodal tasks,
@@ -1148,7 +1414,7 @@ def train_pmcc_clean(
                             torch.cat([h_low["bact"], h_high["bact"], h_end["bact"]], dim=0),
                         )
                         s_boot_all = torch.cat([s_boot_1, s_boot_rest], dim=0)
-                        ab_st, _, _, _ = actor_ema.sample_with_centerline(s_boot_all)
+                        ab_st, ab_det, _, lstd_boot = actor_ema.sample_with_centerline(s_boot_all)
                         ev_boot = critic_targ.evaluate(s_boot_all, ab_st, val_dist, s_base)
                         v_1, v_low, v_high, v_end = ev_boot["q_min"].chunk(4, dim=0)
 
@@ -1158,6 +1424,7 @@ def train_pmcc_clean(
                         y_end = h_end["r"] + h_end["disc"] * v_end
                         y_all = torch.stack([y_1, y_low, y_high, y_end], dim=1)
                         p_tgt_spec = val_dist.encode(y_all)
+                        r_cum_vec = torch.stack([batch["r_1"], h_low["r"], h_high["r"], h_end["r"]], dim=1)
                         raw_dev_vec = torch.stack([torch.zeros_like(age_norm), h_low["dev"], h_high["dev"], h_end["dev"]], dim=1)
                         alive_vec = torch.stack([batch["alive_1"], h_low["alive"], h_high["alive"], h_end["alive"]], dim=1)
                     else:
@@ -1216,7 +1483,51 @@ def train_pmcc_clean(
                         0.12,
                         1.20,
                     )
-                    if cfg.use_unified_arc_trust:
+                    if cfg.use_direct_policy_agreement:
+                        det_3 = ab_det[: 3 * B]
+                        std_3 = torch.clamp(lstd_boot[: 3 * B].exp(), min=cfg.min_expl_std)
+                        a_stored_3 = torch.cat([batch["a_c1"], batch["a_clow"], batch["a_chigh"]], dim=0)
+                        act_var_3 = ((1.0 - det_3.pow(2)) * std_3).pow(2) + (cfg.min_expl_std ** 2)
+                        ratio_3 = ((a_stored_3 - det_3).pow(2) / act_var_3).mean(dim=-1)
+                        d_s1, d_slow, d_shigh = torch.log1p(F.relu(ratio_3 - 1.0)).chunk(3, dim=0)
+                        w1_c = batch["v_c1"]
+                        wl_c = batch["v_clow"] * (steps_vec[:, 2] > (steps_vec[:, 1] + 0.5)).float()
+                        wh_c = batch["v_chigh"] * (steps_vec[:, 3] > (steps_vec[:, 2] + 0.5)).float()
+                        d_pol_0 = torch.zeros_like(d_s1)
+                        d_pol_1 = (steps_vec[:, 1] > 1.5).float() * w1_c * d_s1
+                        d_pol_2 = (steps_vec[:, 2] > 1.5).float() * (w1_c * d_s1 + wl_c * d_slow) / (w1_c + wl_c + 1e-6)
+                        d_pol_3 = (steps_vec[:, 3] > 1.5).float() * (w1_c * d_s1 + wl_c * d_slow + wh_c * d_shigh) / (
+                            w1_c + wl_c + wh_c + 1e-6
+                        )
+                        d_pol_vec = torch.stack([d_pol_0, d_pol_1, d_pol_2, d_pol_3], dim=1)
+                        sigma_ep_0 = 0.5 * (ev_q0["q_max"] - ev_q0["q_min"]).detach()
+                        w_d = critic.scalefree_first_principles_weights(
+                            sig_boot_sq,
+                            raw_var_z_0,
+                            sigma_ep_0,
+                            y_all,
+                            raw_dev_vec,
+                            ex_dev_vec,
+                            d_pol_vec,
+                            alive_vec,
+                            steps_vec,
+                            cfg.gamma,
+                            s_base,
+                        )
+                    elif cfg.use_unbiased_snr_credit:
+                        w_d = critic.scalefree_unbiased_snr_weights(
+                            sig_boot_sq,
+                            raw_var_z_0,
+                            y_all,
+                            raw_dev_vec,
+                            ex_dev_vec,
+                            batch["pol_arc"],
+                            alive_vec,
+                            steps_vec,
+                            cfg.gamma,
+                            s_base,
+                        )
+                    elif cfg.use_unified_arc_trust:
                         w_d = critic.scalefree_unified_weights(
                             sig_boot_sq,
                             y_all,
@@ -1319,6 +1630,7 @@ def train_pmcc_clean(
             z_curr = z_0_on.unsqueeze(0).expand(M, -1, -1)
             alive_mask = torch.ones((B,), dtype=torch.float32, device=device)
             step_norm = 0.0
+            z_pred_means: List[torch.Tensor] = []
             for k in range(K_phys):
                 sw = 0.9 ** k
                 step_norm += sw
@@ -1326,6 +1638,7 @@ def train_pmcc_clean(
                 msum = mask_k.sum() + 1e-6
                 ak_ens = seq_act[:, (W - 1) + k].unsqueeze(0).expand(M, -1, -1)
                 z_next, r_logits, c_logits = encoder.step_physics(z_curr, ak_ens)
+                z_pred_means.append(z_next.mean(dim=0))
                 ce_r = -torch.sum(rew_dist.encode(fut_rew[:, k]).unsqueeze(0) * F.log_softmax(r_logits, dim=-1), dim=-1)
                 rew_loss = rew_loss + sw * (ce_r * mask_k.unsqueeze(0)).sum() / (M * msum)
                 bce_c = F.binary_cross_entropy_with_logits(
@@ -1345,8 +1658,95 @@ def train_pmcc_clean(
                 z_curr = z_next
                 alive_mask = alive_mask * (1.0 - fut_term[:, k])
 
-            vcl1, vcl2 = encoder.predict_v_ctrl_logits(z_0_on.detach())
+            if cfg.use_c14_v_rep_grad:
+                zm_0_val = encoder.encode_zmh_detached_hist(u_0, h_hist_seq_on[:, 0])
+                z_for_v = torch.cat([c_0_on.detach(), scale_grad(zm_0_val, 0.08)], dim=-1)
+            elif cfg.use_mh_rep_grounding:
+                z_for_v = torch.cat([c_0_on.detach(), scale_grad(zm_0_on, 0.08)], dim=-1)
+            else:
+                z_for_v = z_0_on.detach()
+            vcl1, vcl2 = encoder.predict_v_ctrl_logits(z_for_v)
             ce_v_ctrl = val_dist.ce_from_probs(vcl1, p_ctrl_mix) + val_dist.ce_from_probs(vcl2, p_ctrl_mix)
+
+            if encoder.mh_outcome_head is not None and cfg.use_scalefree_quartet:
+                with torch.no_grad():
+                    log_cap = math.log(float(max(max_ep_scan, 2)))
+                    steps_m1_mh = torch.clamp(steps_vec - 1.0, min=0.0)
+                    var_acc_mh = 1.0 - (cfg.gamma ** (2.0 * steps_m1_mh))
+                    phi_h = torch.stack(
+                        [
+                            torch.log(torch.clamp(steps_vec, min=1.0)) / log_cap,
+                            1.0 - (cfg.gamma ** steps_vec),
+                            cfg.gamma ** steps_vec,
+                            torch.sqrt(torch.clamp(var_acc_mh, min=0.0)),
+                        ],
+                        dim=-1,
+                    )
+                    h_eff_vec = torch.clamp((1.0 - (cfg.gamma ** steps_vec)) / max(1.0 - cfg.gamma, 1e-4), min=1.0)
+                    p_mh_rate_tgt = rew_dist.encode(r_cum_vec / h_eff_vec)
+                    mh_w = torch.exp(-0.25 * ex_dev_vec - 0.30 * batch["pol_arc"].unsqueeze(-1) * var_acc_mh)
+                    mh_w_sum = mh_w.sum() + 1e-6
+                z_for_mh = torch.cat([c_0_on.detach(), scale_grad(zm_0_on, 0.12)], dim=-1).unsqueeze(1).expand(-1, 4, -1)
+                mh_out = encoder.mh_outcome_head(torch.cat([z_for_mh, phi_h], dim=-1))
+                mh_r_logits, mh_alive_logits = mh_out[..., :-1], mh_out[..., -1]
+                ce_mh_r = -torch.sum(p_mh_rate_tgt * F.log_softmax(mh_r_logits, dim=-1), dim=-1)
+                bce_mh_a = F.binary_cross_entropy_with_logits(mh_alive_logits, alive_vec, reduction="none")
+                mh_aux = 0.25 * ((ce_mh_r * mh_w).sum() / mh_w_sum) + 0.15 * ((bce_mh_a * mh_w).sum() / mh_w_sum)
+            else:
+                mh_aux = torch.zeros((), dtype=torch.float32, device=device)
+
+            if encoder.inv_act_head is not None and K_phys >= 3:
+                m1_inv = valid_phys[:, 0] * (1.0 - fut_term[:, 0])
+                m2_inv = m1_inv * valid_phys[:, 1] * (1.0 - fut_term[:, 1])
+                m3_inv = m2_inv * valid_phys[:, 2] * (1.0 - fut_term[:, 2])
+                inv_masks = (m1_inv, m2_inv, m3_inv)
+                inv_weights = (1.0, 0.7, 0.5)
+                inv_loss_acc = torch.zeros((), dtype=torch.float32, device=device)
+                if cfg.use_c14_inv_phys:
+                    # Detached-state forward controllability: 0.0 pre-action behavior memorization in `z_0`,
+                    # fits `inv_act_head` on detached real transitions and grounds `step_physics` via frozen `inv_act_head`.
+                    z0_t_n = z_0_targ / encoder.sphere_radius
+                    z_c_det = z_0_targ.unsqueeze(0).expand(M, -1, -1)
+                    for k_i in range(3):
+                        mk = inv_masks[k_i]
+                        mk_sum = mk.sum() + 1e-6
+                        ak_e = seq_act[:, (W - 1) + k_i].unsqueeze(0).expand(M, -1, -1)
+                        z_c_det, _, _ = encoder.step_physics(z_c_det, ak_e)
+                        z_p_mean = z_c_det.mean(dim=0)
+                        ek = encoder.k_eye3[k_i].unsqueeze(0).expand(B, -1)
+                        pred_a_fit = encoder.forward_inv_act(
+                            torch.cat([z0_t_n, (z_fut_targ[:, k_i] - z_0_targ) / encoder.sphere_radius, ek], dim=-1),
+                            detach_weights=False,
+                        )
+                        pred_a_phys = encoder.forward_inv_act(
+                            torch.cat([z0_t_n, (z_p_mean - z_0_targ) / encoder.sphere_radius, ek], dim=-1),
+                            detach_weights=True,
+                        )
+                        err_fit = (F.smooth_l1_loss(pred_a_fit, a_0, reduction="none").mean(dim=-1) * mk).sum() / mk_sum
+                        err_phys = (F.smooth_l1_loss(pred_a_phys, a_0, reduction="none").mean(dim=-1) * mk).sum() / mk_sum
+                        inv_loss_acc = inv_loss_acc + inv_weights[k_i] * (err_fit + 0.5 * err_phys)
+                    inv_aux = 0.25 * (inv_loss_acc / 2.2)
+                else:
+                    z0_n = z_0_on / encoder.sphere_radius
+                    z0_det_n = z0_n.detach()
+                    for k_i in range(3):
+                        mk = inv_masks[k_i]
+                        mk_sum = mk.sum() + 1e-6
+                        ek = encoder.k_eye3[k_i].unsqueeze(0).expand(B, -1)
+                        pred_a_real = torch.tanh(
+                            encoder.inv_act_head(torch.cat([z0_n, (z_fut_targ[:, k_i] - z_0_on) / encoder.sphere_radius, ek], dim=-1))
+                        )
+                        pred_a_phys = torch.tanh(
+                            encoder.inv_act_head(
+                                torch.cat([z0_det_n, (z_pred_means[k_i] - z_0_on.detach()) / encoder.sphere_radius, ek], dim=-1)
+                            )
+                        )
+                        err_real = (F.smooth_l1_loss(pred_a_real, a_0, reduction="none").mean(dim=-1) * mk).sum() / mk_sum
+                        err_phys = (F.smooth_l1_loss(pred_a_phys, a_0, reduction="none").mean(dim=-1) * mk).sum() / mk_sum
+                        inv_loss_acc = inv_loss_acc + inv_weights[k_i] * (0.5 * err_real + 0.5 * err_phys)
+                    inv_aux = 0.25 * (inv_loss_acc / 2.2)
+            else:
+                inv_aux = torch.zeros((), dtype=torch.float32, device=device)
 
             if encoder.sys_accel_head is not None:
                 m1 = valid_phys[:, 0] * (1.0 - fut_term[:, 0])
@@ -1366,6 +1766,8 @@ def train_pmcc_clean(
             enc_total_loss = (
                 (1.8 * (kin_loss / (1.0 + step_norm)) if encoder.kin_decoder is not None else 0.0)
                 + sys_aux
+                + mh_aux
+                + inv_aux
                 + 1.5 * (lat_loss / step_norm)
                 + 1.0 * (rew_loss / step_norm)
                 + 0.5 * (cont_loss / step_norm)
@@ -1392,21 +1794,26 @@ def train_pmcc_clean(
 
             ev_act_q = critic.evaluate(s_2b, a_2b, val_dist, norm_2b)
             q_dir_2b = ev_act_q["q_actor"]
-            q_phys_2b, var_phys_2b, dis_2b = eval_mve_rollout(
-                torch.cat([z_0_targ, z_0_targ], dim=0),
-                a_2b,
-                torch.cat([a_prev1_0, a_prev1_0], dim=0),
-                norm_2b,
-            )
+            if cfg.use_mve_actor_rollout:
+                q_phys_2b, var_phys_2b, dis_2b = eval_mve_rollout(
+                    torch.cat([z_0_targ, z_0_targ], dim=0),
+                    a_2b,
+                    torch.cat([a_prev1_0, a_prev1_0], dim=0),
+                    norm_2b,
+                )
 
-            with torch.no_grad():
-                sig_q_sq = ev_act_q["ens_var"].detach() + 2e-4
-                sig_p_sq = var_phys_2b.detach() + 2e-4
-                raw_lam = sig_q_sq / (sig_q_sq + sig_p_sq)
-                lam_2b = raw_lam if cfg.no_pess else torch.clamp(raw_lam, 0.15, 0.65)
-                lam_phys_mean = lam_2b.mean()
+                with torch.no_grad():
+                    sig_q_sq = ev_act_q["ens_var"].detach() + 2e-4
+                    sig_p_sq = var_phys_2b.detach() + 2e-4
+                    raw_lam = sig_q_sq / (sig_q_sq + sig_p_sq)
+                    lam_2b = raw_lam if cfg.no_pess else torch.clamp(raw_lam, 0.15, 0.65)
+                    lam_phys_mean = lam_2b.mean()
 
-            j_2b = (1.0 - lam_2b) * q_dir_2b + lam_2b * q_phys_2b
+                j_2b = (1.0 - lam_2b) * q_dir_2b + lam_2b * q_phys_2b
+            else:
+                j_2b = q_dir_2b
+                dis_2b = torch.zeros_like(q_dir_2b)
+                lam_phys_mean = torch.zeros((), dtype=torch.float32, device=device)
             j_stoch, j_det_c = j_2b.chunk(2, dim=0)
             d_stoch, d_det_c = dis_2b.chunk(2, dim=0)
             j_combined = 0.75 * j_stoch + 0.25 * j_det_c
@@ -1415,15 +1822,19 @@ def train_pmcc_clean(
             with torch.no_grad():
                 j_d = j_combined.detach()
                 sj, _ = torch.sort(j_d)
-                b_sc = torch.clamp(torch.maximum(sj[idx95] - sj[idx05], 2.0 * j_d.std()), min=0.05)
+                sc_min = 0.0 if cfg.use_regularized_scale else 0.05
+                b_sc = torch.clamp(torch.maximum(sj[idx95] - sj[idx05], 2.0 * j_d.std()), min=sc_min)
                 j_med = sj[mid_idx]
-                b_mad_2std = torch.clamp(2.0 * NORMAL_MAD_TO_STD * torch.sort((j_d - j_med).abs()).values[mid_idx], min=0.05)
+                b_mad_2std = torch.clamp(2.0 * NORMAL_MAD_TO_STD * torch.sort((j_d - j_med).abs()).values[mid_idx], min=sc_min)
                 ret_scale_ema.mul_(ema_decay).add_((1.0 - ema_decay) * b_sc)
                 mad_2std_ema.mul_(ema_decay).add_((1.0 - ema_decay) * b_mad_2std)
                 ema_decay.fill_(0.99)
 
             alpha = log_alpha.exp().detach()
-            if cfg.clean_credit_and_scale:
+            if cfg.use_regularized_scale:
+                s_raw_a = torch.minimum(ret_scale_ema, 4.0 * mad_2std_ema)
+                denom = torch.sqrt(s_raw_a.pow(2) + 1.0)
+            elif cfg.clean_credit_and_scale:
                 denom = torch.sqrt(raw_var_z_0 + mad_2std_ema.pow(2))
             elif cfg.use_timerfree_general:
                 denom = torch.clamp(torch.minimum(ret_scale_ema, 4.0 * mad_2std_ema), min=0.05)
@@ -1458,7 +1869,12 @@ def train_pmcc_clean(
                 jump_loss = torch.zeros((), dtype=torch.float32, device=device)
                 jump_frac = torch.zeros((), dtype=torch.float32, device=device)
 
-            actor_loss = -(j_combined / (denom + 1e-6) - pess_term - alpha * mean_lp).mean() + jump_loss
+            adv_term = (
+                (j_combined - j_combined.detach().mean()) / denom
+                if cfg.use_regularized_scale
+                else (j_combined / (denom + 1e-6))
+            )
+            actor_loss = -(adv_term - pess_term - alpha * mean_lp).mean() + jump_loss
             actor_opt.zero_grad(set_to_none=False)
             actor_loss.backward()
             if iter_i == cfg.iters_per_update - 1:

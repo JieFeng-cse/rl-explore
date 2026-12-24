@@ -1,0 +1,1166 @@
+[
+  {
+    "prompt_number": 1,
+    "step_index": 0,
+    "created_at": "2026-12-13T22:25:32Z",
+    "prompt": "I have a guess, the current paradigm of RL is probably not the best way to learn from experience(interaction), like markov assumption, the bellman equation, they are all very important principles, but are they the best guiding principles? there are 8 cards, each cards available, there are so many different tasks, like https://www.nicklashansen.com/NewtWM/ this gives an example of environments, can you, try to test, develop a new way of rl, for example, should value updated that way? should we use policy gradient to update the policy? test the underlying hypothesis, develop new hypothesis, test them, the goal is it at least outperform ppo in the specific tasks (maybe not directly one model deal all tasks without retraining, just pick several tasks, train one for each task like old deep rl? what is the best approach?) we want to understand what assumptions are necessary for RL algorithm and if we can develop a even strongger learning from interaction paradigm, then the bootstrapping or policy gradient based way, deep research first, then use short answers to ask, so you can understand what I want, no need to start work now"
+  },
+  {
+    "prompt_number": 2,
+    "step_index": 24,
+    "created_at": "2026-12-13T22:28:13Z",
+    "prompt": "if you need to save artifacts, put it under a rl dir under /data/jiefeng/agent-exploration"
+  },
+  {
+    "prompt_number": 3,
+    "step_index": 37,
+    "created_at": "2026-12-13T22:35:23Z",
+    "prompt": "in this case, the input of policy, the structure, weather it should be actor critic can all be challenged"
+  },
+  {
+    "prompt_number": 4,
+    "step_index": 38,
+    "created_at": "2026-12-13T22:36:27Z",
+    "prompt": "you should act as an independent agent, and lead subagents to do rounds of rounds of experiments to propose, run, eval, reflect and think"
+  },
+  {
+    "prompt_number": 5,
+    "step_index": 88,
+    "created_at": "2026-12-13T23:20:33Z",
+    "prompt": "iterate until you have a clear winner with a clear mechanism"
+  },
+  {
+    "prompt_number": 6,
+    "step_index": 93,
+    "created_at": "2026-12-13T23:28:05Z",
+    "prompt": "in one sentence, any progress now"
+  },
+  {
+    "prompt_number": 7,
+    "step_index": 98,
+    "created_at": "2026-12-14T00:01:33Z",
+    "prompt": "any positive signs?"
+  },
+  {
+    "prompt_number": 8,
+    "step_index": 114,
+    "created_at": "2026-12-14T00:08:44Z",
+    "prompt": "even if it work, keep iterate to have a good, clear hypothesis and design, and test all others, controlled experiments, keep going"
+  },
+  {
+    "prompt_number": 9,
+    "step_index": 116,
+    "created_at": "2026-12-14T00:09:29Z",
+    "prompt": "I want a very clear understanding and improve even further, we have cards so we can go beyond deep rl to some kind of small foundation model paradigm"
+  },
+  {
+    "prompt_number": 10,
+    "step_index": 137,
+    "created_at": "2026-12-14T02:54:08Z",
+    "prompt": "need it consistently, any success now? what is the one sentence takeaway"
+  },
+  {
+    "prompt_number": 11,
+    "step_index": 148,
+    "created_at": "2026-12-14T02:56:59Z",
+    "prompt": "what is a scale-adaptive categorical multi-horizon trajectory distribution, what is that for"
+  },
+  {
+    "prompt_number": 12,
+    "step_index": 150,
+    "created_at": "2026-12-14T03:01:17Z",
+    "prompt": "so it is off policy design? I think there is some paper do the multiple step value target, is that what it is?"
+  },
+  {
+    "prompt_number": 13,
+    "step_index": 152,
+    "created_at": "2026-12-14T03:04:14Z",
+    "prompt": "besides pchd, any thing worked?"
+  },
+  {
+    "prompt_number": 14,
+    "step_index": 156,
+    "created_at": "2026-12-14T03:07:14Z",
+    "prompt": "world model based work looks like tdmpc?"
+  },
+  {
+    "prompt_number": 15,
+    "step_index": 160,
+    "created_at": "2026-12-14T03:10:34Z",
+    "prompt": "I think probably the key is representation? if you think from that side, pfn-control is in context learning with memory and using representations?"
+  },
+  {
+    "prompt_number": 16,
+    "step_index": 164,
+    "created_at": "2026-12-14T03:15:34Z",
+    "prompt": "how that work? does it do training?"
+  },
+  {
+    "prompt_number": 17,
+    "step_index": 166,
+    "created_at": "2026-12-14T03:21:23Z",
+    "prompt": "what the in context learning doing here in one sentence?"
+  },
+  {
+    "prompt_number": 18,
+    "step_index": 168,
+    "created_at": "2026-12-14T03:22:21Z",
+    "prompt": "but hte action should be based on the state right?"
+  },
+  {
+    "prompt_number": 19,
+    "step_index": 170,
+    "created_at": "2026-12-14T03:24:16Z",
+    "prompt": "so why it should work?"
+  },
+  {
+    "prompt_number": 20,
+    "step_index": 172,
+    "created_at": "2026-12-14T03:25:11Z",
+    "prompt": "consider you are the principle scientist in deepmind, how you would design"
+  },
+  {
+    "prompt_number": 21,
+    "step_index": 176,
+    "created_at": "2026-12-14T03:26:39Z",
+    "prompt": "consider you are the principle scientist in deepmind, you are open, and rigorous, and curious, based on the discussion continue the loop to interate"
+  },
+  {
+    "prompt_number": 22,
+    "step_index": 304,
+    "created_at": "2026-12-14T18:08:55Z",
+    "prompt": "one sentence takeaway"
+  },
+  {
+    "prompt_number": 23,
+    "step_index": 306,
+    "created_at": "2026-12-14T18:12:07Z",
+    "prompt": "which one is the best, does it work consistently well"
+  },
+  {
+    "prompt_number": 24,
+    "step_index": 308,
+    "created_at": "2026-12-14T18:13:48Z",
+    "prompt": "but pchd is a incremental improvement over off policy rl right?"
+  },
+  {
+    "prompt_number": 25,
+    "step_index": 310,
+    "created_at": "2026-12-14T18:15:13Z",
+    "prompt": "does it really learn causal? so it based on state output action, and that action with history can predict future states"
+  },
+  {
+    "prompt_number": 26,
+    "step_index": 315,
+    "created_at": "2026-12-14T18:16:06Z",
+    "prompt": "how the representation learning work, can it scale to more tasks, ideas from jepa can that help? if cards are free, run more rounds to dig"
+  },
+  {
+    "prompt_number": 27,
+    "step_index": 322,
+    "created_at": "2026-12-14T18:18:01Z",
+    "prompt": "what I mean for causal is the action should be able to steer the future prediction if any is used\ncontinue to evolve and iterate, I think it is not strong enough, consider you are a priciple research scientist in deepmind and you have full flexibility"
+  },
+  {
+    "prompt_number": 28,
+    "step_index": 344,
+    "created_at": "2026-12-14T20:08:22Z",
+    "prompt": "note, the jepa way of the loss is probably not the right way, the regression way, but a nice representation might be helpful, so keep going"
+  },
+  {
+    "prompt_number": 29,
+    "step_index": 353,
+    "created_at": "2026-12-14T20:10:02Z",
+    "prompt": "should be open, critical, and be creative\nan continue to improve, your trials should have a focused clear path not just random and form a thesis\nimprove on the path"
+  },
+  {
+    "prompt_number": 30,
+    "step_index": 367,
+    "created_at": "2026-12-14T20:45:51Z",
+    "prompt": "in a high level, one sentence takeaway"
+  },
+  {
+    "prompt_number": 31,
+    "step_index": 369,
+    "created_at": "2026-12-14T20:47:24Z",
+    "prompt": "can this work, can it beat other works? is there any true difference comapre to literature?"
+  },
+  {
+    "prompt_number": 32,
+    "step_index": 371,
+    "created_at": "2026-12-14T20:50:24Z",
+    "prompt": "simba has newer versions right? are they considered? does it truly scaling?"
+  },
+  {
+    "prompt_number": 33,
+    "step_index": 384,
+    "created_at": "2026-12-14T20:53:29Z",
+    "prompt": "does it necessary be jepa? why directly used jepa?"
+  },
+  {
+    "prompt_number": 34,
+    "step_index": 389,
+    "created_at": "2026-12-14T20:55:37Z",
+    "prompt": "you are critical thinker and you are pricinple scientist in deepmind, no need to rush into scaling, what I need is a better way to do decision making, a better intelligence"
+  },
+  {
+    "prompt_number": 35,
+    "step_index": 414,
+    "created_at": "2026-12-14T21:00:51Z",
+    "prompt": "keep iterate"
+  },
+  {
+    "prompt_number": 36,
+    "step_index": 438,
+    "created_at": "2026-12-14T22:29:50Z",
+    "prompt": "current takeaway"
+  },
+  {
+    "prompt_number": 37,
+    "step_index": 451,
+    "created_at": "2026-12-14T22:31:59Z",
+    "prompt": "but it did not win all tasks?"
+  },
+  {
+    "prompt_number": 38,
+    "step_index": 549,
+    "created_at": "2026-12-15T17:08:40Z",
+    "prompt": "what is ecc mind?"
+  },
+  {
+    "prompt_number": 39,
+    "step_index": 556,
+    "created_at": "2026-12-15T17:11:09Z",
+    "prompt": "what do you mean zero-jepa in one sentence"
+  },
+  {
+    "prompt_number": 40,
+    "step_index": 558,
+    "created_at": "2026-12-15T17:11:52Z",
+    "prompt": "if it is representation based, it should be able to be trained relatively stable"
+  },
+  {
+    "prompt_number": 41,
+    "step_index": 562,
+    "created_at": "2026-12-15T17:14:13Z",
+    "prompt": "if there representations are stable, how it learn new representations?"
+  },
+  {
+    "prompt_number": 42,
+    "step_index": 564,
+    "created_at": "2026-12-15T17:15:41Z",
+    "prompt": "does that design align with llm and vlm and all other representation learning lessons?"
+  },
+  {
+    "prompt_number": 43,
+    "step_index": 566,
+    "created_at": "2026-12-15T17:17:00Z",
+    "prompt": "does this method have value estimation?"
+  },
+  {
+    "prompt_number": 44,
+    "step_index": 568,
+    "created_at": "2026-12-15T17:18:14Z",
+    "prompt": "it is not necessary to not use them, what we need is best possible performance, and try best to let rl to learn representations, use representations, is that right?"
+  },
+  {
+    "prompt_number": 45,
+    "step_index": 572,
+    "created_at": "2026-12-15T17:26:53Z",
+    "prompt": "did you really look into the representations?"
+  },
+  {
+    "prompt_number": 46,
+    "step_index": 607,
+    "created_at": "2026-12-15T17:32:09Z",
+    "prompt": "now it has so many different components, from first principle, what is needed and what can be removed but wont hurt even help performance? what is actually happening and what is not? does principles found helpful in the history actually used? like residual, normalization, regulization, etc, why still use conv? why not other structures? are they justified? consider you are a deepmind priciple scientist, dive deeper to trully unlock the performance, need better stabilization, generalization and performance, and simpler, easier to digest system, we have enough memory so can parallel"
+  },
+  {
+    "prompt_number": 47,
+    "step_index": 625,
+    "created_at": "2026-12-15T17:34:31Z",
+    "prompt": "are all the systems necessary, why they can not be combined? think and continue to iterate"
+  },
+  {
+    "prompt_number": 48,
+    "step_index": 633,
+    "created_at": "2026-12-15T18:29:17Z",
+    "prompt": "why need rope?"
+  },
+  {
+    "prompt_number": 49,
+    "step_index": 642,
+    "created_at": "2026-12-15T18:30:24Z",
+    "prompt": "log all the design changes in the path and all ablation studies as doc for future review"
+  },
+  {
+    "prompt_number": 50,
+    "step_index": 652,
+    "created_at": "2026-12-15T20:12:18Z",
+    "prompt": "is that really a paradigm shift? think carefully"
+  },
+  {
+    "prompt_number": 51,
+    "step_index": 661,
+    "created_at": "2026-12-15T20:19:55Z",
+    "prompt": "the inverse operator does not read new, is the graph routing really new?"
+  },
+  {
+    "prompt_number": 52,
+    "step_index": 665,
+    "created_at": "2026-12-15T21:39:50Z",
+    "prompt": "but I think there is work about the incontext active causal control design?"
+  },
+  {
+    "prompt_number": 53,
+    "step_index": 673,
+    "created_at": "2026-12-15T21:57:16Z",
+    "prompt": "that is good, update the reports, record the learning, and make it work!"
+  },
+  {
+    "prompt_number": 54,
+    "step_index": 682,
+    "created_at": "2026-12-15T21:58:11Z",
+    "prompt": "continue to evolve"
+  },
+  {
+    "prompt_number": 55,
+    "step_index": 698,
+    "created_at": "2026-12-15T22:20:24Z",
+    "prompt": "cards idle, all finished?"
+  },
+  {
+    "prompt_number": 56,
+    "step_index": 705,
+    "created_at": "2026-12-15T22:21:39Z",
+    "prompt": "did you test anything about flow matching diffusion policy?"
+  },
+  {
+    "prompt_number": 57,
+    "step_index": 711,
+    "created_at": "2026-12-15T22:24:16Z",
+    "prompt": "what is your next step plan doing now"
+  },
+  {
+    "prompt_number": 58,
+    "step_index": 716,
+    "created_at": "2026-12-15T22:27:01Z",
+    "prompt": "why you thik a ssm is needed and can be better?"
+  },
+  {
+    "prompt_number": 59,
+    "step_index": 739,
+    "created_at": "2026-12-15T22:37:43Z",
+    "prompt": "so what is the true next step, you shown the 3 system work and uniform system dont, and what is the current design? what is the current mechanism"
+  },
+  {
+    "prompt_number": 60,
+    "step_index": 744,
+    "created_at": "2026-12-15T22:41:56Z",
+    "prompt": "you are a principle scientist in deepmind, continue to evolve"
+  },
+  {
+    "prompt_number": 61,
+    "step_index": 758,
+    "created_at": "2026-12-16T01:30:25Z",
+    "prompt": "what is the highlevel design of that model"
+  },
+  {
+    "prompt_number": 62,
+    "step_index": 763,
+    "created_at": "2026-12-16T01:33:02Z",
+    "prompt": "it reads like the dreamer structure, what is the difference? is there anything exactly the same"
+  },
+  {
+    "prompt_number": 63,
+    "step_index": 765,
+    "created_at": "2026-12-16T15:22:45Z",
+    "prompt": "all cards idle, finished?"
+  },
+  {
+    "prompt_number": 64,
+    "step_index": 778,
+    "created_at": "2026-12-16T15:30:28Z",
+    "prompt": "so adpc is working best across all trials?"
+  },
+  {
+    "prompt_number": 65,
+    "step_index": 782,
+    "created_at": "2026-12-16T15:55:24Z",
+    "prompt": "please show me the adpc performance in the leaderboard"
+  },
+  {
+    "prompt_number": 66,
+    "step_index": 793,
+    "created_at": "2026-12-16T16:03:45Z",
+    "prompt": "why it is not as good as pchd, ecc-mind, why there is difference for different tasks, so the method is not general enough?"
+  },
+  {
+    "prompt_number": 67,
+    "step_index": 807,
+    "created_at": "2026-12-16T16:08:00Z",
+    "prompt": "for 1, can that be learned so it can be adapted? based on the discussion, if you are a principle scientist in deepmind, how would you design, we have rich results, if you have questions, you can do ablation first, then you can further improve the design"
+  },
+  {
+    "prompt_number": 68,
+    "step_index": 1001,
+    "created_at": "2026-12-16T17:09:43Z",
+    "prompt": "did you check if the learned multi-horizon credit work? or use sampling to make sure the model is able to predict multiple horizon, not just one horizon"
+  },
+  {
+    "prompt_number": 69,
+    "step_index": 1015,
+    "created_at": "2026-12-16T17:18:35Z",
+    "prompt": "can you test those ideas?"
+  },
+  {
+    "prompt_number": 70,
+    "step_index": 1167,
+    "created_at": "2026-12-16T19:18:18Z",
+    "prompt": "which is the best one now?"
+  },
+  {
+    "prompt_number": 71,
+    "step_index": 1169,
+    "created_at": "2026-12-16T19:21:06Z",
+    "prompt": "is the representation fed to the policy aware of the multi-horizon value? I think that might be able to be shared to make the represetation more power and aligned? just chat"
+  },
+  {
+    "prompt_number": 72,
+    "step_index": 1171,
+    "created_at": "2026-12-16T19:23:18Z",
+    "prompt": "what do you think can improve the model to bridge the current gap? do you think make it align may help? can that bridge the current performance gap? and what will be your proposal"
+  },
+  {
+    "prompt_number": 73,
+    "step_index": 1173,
+    "created_at": "2026-12-16T19:28:18Z",
+    "prompt": "is that an exploration failure?"
+  },
+  {
+    "prompt_number": 74,
+    "step_index": 1178,
+    "created_at": "2026-12-16T19:31:49Z",
+    "prompt": "what is the action output? why there is a action weight?"
+  },
+  {
+    "prompt_number": 75,
+    "step_index": 1180,
+    "created_at": "2026-12-16T19:34:06Z",
+    "prompt": "think again, you are a principle scientist in gdm, what will be your proposal based on the current results and gaps, we want a principled, clear, simple and best working solution to work consistently well"
+  },
+  {
+    "prompt_number": 76,
+    "step_index": 1182,
+    "created_at": "2026-12-16T19:37:55Z",
+    "prompt": "yes, proceed"
+  },
+  {
+    "prompt_number": 77,
+    "step_index": 1234,
+    "created_at": "2026-12-16T19:52:37Z",
+    "prompt": "record the changes in a design doc"
+  },
+  {
+    "prompt_number": 78,
+    "step_index": 1262,
+    "created_at": "2026-12-16T20:51:25Z",
+    "prompt": "it seems promising"
+  },
+  {
+    "prompt_number": 79,
+    "step_index": 1269,
+    "created_at": "2026-12-16T20:53:35Z",
+    "prompt": "is that new comapred to the literature (latest)"
+  },
+  {
+    "prompt_number": 80,
+    "step_index": 1275,
+    "created_at": "2026-12-16T20:57:49Z",
+    "prompt": "why it need the jacobian, it is not clear to me"
+  },
+  {
+    "prompt_number": 81,
+    "step_index": 1277,
+    "created_at": "2026-12-16T20:59:41Z",
+    "prompt": "it sounds like a strong paper already"
+  },
+  {
+    "prompt_number": 82,
+    "step_index": 1284,
+    "created_at": "2026-12-16T21:00:59Z",
+    "prompt": "does it have a clear story?"
+  },
+  {
+    "prompt_number": 83,
+    "step_index": 1286,
+    "created_at": "2026-12-16T21:01:54Z",
+    "prompt": "after the run finish, write them down"
+  },
+  {
+    "prompt_number": 84,
+    "step_index": 1307,
+    "created_at": "2026-12-16T21:43:25Z",
+    "prompt": "why it has so large variance in halfcheetah, and not idea in mw_drawer_open too, overall all have high variance, a better representatoin should not lead to that"
+  },
+  {
+    "prompt_number": 85,
+    "step_index": 1314,
+    "created_at": "2026-12-16T21:47:09Z",
+    "prompt": "is that representation shared for prediction, value, and action? is the prediction causal (can be steered by action), is the representation regularized or normalized for improved performance? how to balance? I want a principled solution"
+  },
+  {
+    "prompt_number": 86,
+    "step_index": 1316,
+    "created_at": "2026-12-16T21:53:20Z",
+    "prompt": "log the plan, implement the plan, audit the implementation, do ablation and small scale test, modify the plan, and launch full training again continue to iterate, I think we are in the right direction"
+  },
+  {
+    "prompt_number": 87,
+    "step_index": 1340,
+    "created_at": "2026-12-16T22:03:13Z",
+    "prompt": "in one sentence, what is the takeaway"
+  },
+  {
+    "prompt_number": 88,
+    "step_index": 1346,
+    "created_at": "2026-12-16T22:07:18Z",
+    "prompt": "how about td part, the critic, only update a lora to keep the physics but share representations? just chat, like the paper low rank adaptation for critic learning in off policy rl"
+  },
+  {
+    "prompt_number": 89,
+    "step_index": 1350,
+    "created_at": "2026-12-16T22:09:05Z",
+    "prompt": "consider you are the chief scientist in gdm, do you really think this resonable?"
+  },
+  {
+    "prompt_number": 90,
+    "step_index": 1356,
+    "created_at": "2026-12-16T22:11:12Z",
+    "prompt": "for our task, what should be a reasonable goal?"
+  },
+  {
+    "prompt_number": 91,
+    "step_index": 1358,
+    "created_at": "2026-12-16T22:12:45Z",
+    "prompt": "what are the current challenges"
+  },
+  {
+    "prompt_number": 92,
+    "step_index": 1363,
+    "created_at": "2026-12-16T22:19:17Z",
+    "prompt": "log the challenges"
+  },
+  {
+    "prompt_number": 93,
+    "step_index": 1369,
+    "created_at": "2026-12-16T22:20:14Z",
+    "prompt": "are the solution is directly to the challenges? and principled"
+  },
+  {
+    "prompt_number": 94,
+    "step_index": 1373,
+    "created_at": "2026-12-16T22:23:26Z",
+    "prompt": "you are the chief scientist at gdm, review this design"
+  },
+  {
+    "prompt_number": 95,
+    "step_index": 1379,
+    "created_at": "2026-12-16T22:26:19Z",
+    "prompt": "then what is the design?"
+  },
+  {
+    "prompt_number": 96,
+    "step_index": 1384,
+    "created_at": "2026-12-16T22:28:30Z",
+    "prompt": "the choices can all be tested right? iterate to finish, test, evolve and pick until achieve our goal"
+  },
+  {
+    "prompt_number": 97,
+    "step_index": 1418,
+    "created_at": "2026-12-16T22:53:46Z",
+    "prompt": "progress"
+  },
+  {
+    "prompt_number": 98,
+    "step_index": 1425,
+    "created_at": "2026-12-16T22:57:42Z",
+    "prompt": "for the critic, multiple step, it is doing different step of bootstraping, or it is predicting different steps of return?"
+  },
+  {
+    "prompt_number": 99,
+    "step_index": 1427,
+    "created_at": "2026-12-16T23:01:35Z",
+    "prompt": "ic, but module 1 the policy is drifting, so it is drifting the representations too, right"
+  },
+  {
+    "prompt_number": 100,
+    "step_index": 1432,
+    "created_at": "2026-12-16T23:12:09Z",
+    "prompt": "yes, do that"
+  },
+  {
+    "prompt_number": 101,
+    "step_index": 1496,
+    "created_at": "2026-12-16T23:27:37Z",
+    "prompt": "I remember the multi-horizon return forecast is helpful"
+  },
+  {
+    "prompt_number": 102,
+    "step_index": 1498,
+    "created_at": "2026-12-16T23:30:11Z",
+    "prompt": "also try that, yes, it will give us a more clear understanding"
+  },
+  {
+    "prompt_number": 103,
+    "step_index": 1545,
+    "created_at": "2026-12-16T23:40:32Z",
+    "prompt": "I feel, an ICL like model might be helpful, so it is structured, the model always have a context of history, can include reward, state,  action etc, the model is trained to look at the history and predict action, return of different time horizon, and predict states, so everything is aligned together. it can predict the action chunk so the loop can be more natural to collect the context of history. the reason is with history, the policy is in the history, so the return is not drifting (maybe need a suitable length), this might drift the current design too much, we can discuss the idea and log the idea for now"
+  },
+  {
+    "prompt_number": 104,
+    "step_index": 1701,
+    "created_at": "2026-12-17T02:56:41Z",
+    "prompt": "progress?"
+  },
+  {
+    "prompt_number": 105,
+    "step_index": 1705,
+    "created_at": "2026-12-17T03:01:41Z",
+    "prompt": "what is iqm?"
+  },
+  {
+    "prompt_number": 106,
+    "step_index": 1709,
+    "created_at": "2026-12-17T03:04:40Z",
+    "prompt": "what is the main takeaway, it seems not beat the previous methods"
+  },
+  {
+    "prompt_number": 107,
+    "step_index": 1730,
+    "created_at": "2026-12-17T04:12:10Z",
+    "prompt": "its worse than amhc and v1"
+  },
+  {
+    "prompt_number": 108,
+    "step_index": 1749,
+    "created_at": "2026-12-17T04:17:03Z",
+    "prompt": "log all the progress first"
+  },
+  {
+    "prompt_number": 109,
+    "step_index": 1784,
+    "created_at": "2026-12-17T04:24:56Z",
+    "prompt": "why you think the pmcc-unified is surgical and can fit the issues? consider you are the chief scientist in deepmind, what you would do"
+  },
+  {
+    "prompt_number": 110,
+    "step_index": 1786,
+    "created_at": "2026-12-17T04:39:01Z",
+    "prompt": "what is structure"
+  },
+  {
+    "prompt_number": 111,
+    "step_index": 1788,
+    "created_at": "2026-12-17T04:42:06Z",
+    "prompt": "i think it is more important to compare it with the current best model?"
+  },
+  {
+    "prompt_number": 112,
+    "step_index": 1790,
+    "created_at": "2026-12-17T04:43:31Z",
+    "prompt": "we do not even have an aligned solution yet, what is the superises? what is supersingly good and what is superisingly bad"
+  },
+  {
+    "prompt_number": 113,
+    "step_index": 1792,
+    "created_at": "2026-12-17T04:49:41Z",
+    "prompt": "I want to first have a clear best model based on all the lessons to conclude those efforts before moving to icl-c3"
+  },
+  {
+    "prompt_number": 114,
+    "step_index": 1990,
+    "created_at": "2026-12-17T15:11:25Z",
+    "prompt": "what is the superises during the work, superisingly good or bad, both"
+  },
+  {
+    "prompt_number": 115,
+    "step_index": 1992,
+    "created_at": "2026-12-17T15:13:19Z",
+    "prompt": "that is not rigorous, I dont feel it is all or even mainly because of the bootstrapping"
+  },
+  {
+    "prompt_number": 116,
+    "step_index": 2007,
+    "created_at": "2026-12-17T15:19:50Z",
+    "prompt": "what do you mean by representation geometry, can you visualize it, what information is inside the representations, give me facts, visualizations"
+  },
+  {
+    "prompt_number": 117,
+    "step_index": 2065,
+    "created_at": "2026-12-17T15:34:48Z",
+    "prompt": "dig deeper to get a better understanding, and to know if the design really generalize, like latest maniskill, issaclab etc"
+  },
+  {
+    "prompt_number": 118,
+    "step_index": 2142,
+    "created_at": "2026-12-17T15:58:15Z",
+    "prompt": "git@github.com:JieFeng-cse/rl-explore.git log to here"
+  },
+  {
+    "prompt_number": 119,
+    "step_index": 2154,
+    "created_at": "2026-12-17T15:59:18Z",
+    "prompt": "for the representation side, what is your finding"
+  },
+  {
+    "prompt_number": 120,
+    "step_index": 2169,
+    "created_at": "2026-12-17T16:16:55Z",
+    "prompt": "for the finished runs, are they working or faield"
+  },
+  {
+    "prompt_number": 121,
+    "step_index": 2180,
+    "created_at": "2026-12-17T16:21:01Z",
+    "prompt": "maybe just because training too short?"
+  },
+  {
+    "prompt_number": 122,
+    "step_index": 2186,
+    "created_at": "2026-12-17T16:21:38Z",
+    "prompt": "I remember previously when I do those all train for millions of steps"
+  },
+  {
+    "prompt_number": 123,
+    "step_index": 2278,
+    "created_at": "2026-12-17T17:17:26Z",
+    "prompt": "progress"
+  },
+  {
+    "prompt_number": 124,
+    "step_index": 2330,
+    "created_at": "2026-12-18T04:47:35Z",
+    "prompt": "is pmcc-unified converged?"
+  },
+  {
+    "prompt_number": 125,
+    "step_index": 2334,
+    "created_at": "2026-12-18T04:49:35Z",
+    "prompt": "how to solve the adroithanddoor? I believe there is some paper solved it"
+  },
+  {
+    "prompt_number": 126,
+    "step_index": 2344,
+    "created_at": "2026-12-18T15:24:28Z",
+    "prompt": "fix the bug and rerun"
+  },
+  {
+    "prompt_number": 127,
+    "step_index": 2359,
+    "created_at": "2026-12-18T19:13:10Z",
+    "prompt": "continue"
+  },
+  {
+    "prompt_number": 128,
+    "step_index": 2397,
+    "created_at": "2026-12-23T17:45:43Z",
+    "prompt": "whic model is best for continue exploration"
+  },
+  {
+    "prompt_number": 129,
+    "step_index": 2399,
+    "created_at": "2026-12-23T17:46:40Z",
+    "prompt": "I mean which gemini model helium or neon or carbon"
+  },
+  {
+    "prompt_number": 130,
+    "step_index": 2403,
+    "created_at": "2026-12-23T17:47:36Z",
+    "prompt": "why in the recent result, pmcc-unified is weakest?"
+  },
+  {
+    "prompt_number": 131,
+    "step_index": 2432,
+    "created_at": "2026-12-23T18:00:48Z",
+    "prompt": "in clear, short, and plain lanaguge, explain the failure, what failed and why"
+  },
+  {
+    "prompt_number": 132,
+    "step_index": 2434,
+    "created_at": "2026-12-23T18:04:43Z",
+    "prompt": "in plain language, how to solve it"
+  },
+  {
+    "prompt_number": 133,
+    "step_index": 2436,
+    "created_at": "2026-12-23T18:09:19Z",
+    "prompt": "why need the timer, why need the fixed history reply weight (can be learned? like attention?) 3 diversity, it seems all related, how to systematically fix it? in plain language"
+  },
+  {
+    "prompt_number": 134,
+    "step_index": 2438,
+    "created_at": "2026-12-23T18:25:43Z",
+    "prompt": "but the attention context length will be limited too, how to solve it?"
+  },
+  {
+    "prompt_number": 135,
+    "step_index": 2440,
+    "created_at": "2026-12-23T18:26:56Z",
+    "prompt": "will that really work? what is your reasoning?"
+  },
+  {
+    "prompt_number": 136,
+    "step_index": 2442,
+    "created_at": "2026-12-23T18:27:49Z",
+    "prompt": "test and evolve, use all available cards"
+  },
+  {
+    "prompt_number": 137,
+    "step_index": 2601,
+    "created_at": "2026-12-23T19:33:10Z",
+    "prompt": "progress"
+  },
+  {
+    "prompt_number": 138,
+    "step_index": 2642,
+    "created_at": "2026-12-23T19:55:25Z",
+    "prompt": "current takeaway"
+  },
+  {
+    "prompt_number": 139,
+    "step_index": 2651,
+    "created_at": "2026-12-23T20:11:08Z",
+    "prompt": "is the weak point solved? in one sentence"
+  },
+  {
+    "prompt_number": 140,
+    "step_index": 2653,
+    "created_at": "2026-12-23T20:12:52Z",
+    "prompt": "what is the cost of the new mechanism"
+  },
+  {
+    "prompt_number": 141,
+    "step_index": 2660,
+    "created_at": "2026-12-23T20:17:06Z",
+    "prompt": "can you use full gpu memory? it is under utilized, it can have larger context window etc"
+  },
+  {
+    "prompt_number": 142,
+    "step_index": 2668,
+    "created_at": "2026-12-23T20:18:59Z",
+    "prompt": "how to improve the performance, what is the right method"
+  },
+  {
+    "prompt_number": 143,
+    "step_index": 2706,
+    "created_at": "2026-12-23T20:34:00Z",
+    "prompt": "are we making progress, not circling around"
+  },
+  {
+    "prompt_number": 144,
+    "step_index": 2708,
+    "created_at": "2026-12-23T20:36:51Z",
+    "prompt": "what part we are getting worse"
+  },
+  {
+    "prompt_number": 145,
+    "step_index": 2722,
+    "created_at": "2026-12-23T20:40:59Z",
+    "prompt": "is there a systematic way to solve the issues"
+  },
+  {
+    "prompt_number": 146,
+    "step_index": 2732,
+    "created_at": "2026-12-23T20:43:36Z",
+    "prompt": "and can you use more gpu memory, maybe stop the current wrong, the goal of using more memory is to speed up iteration and get more understanding"
+  },
+  {
+    "prompt_number": 147,
+    "step_index": 2748,
+    "created_at": "2026-12-23T20:44:55Z",
+    "prompt": "I feel the design is too complicated, what is the core designs, can you drop many of the tricks to check which is really important? go light"
+  },
+  {
+    "prompt_number": 148,
+    "step_index": 2765,
+    "created_at": "2026-12-23T20:50:37Z",
+    "prompt": "think, what would be the minimal, cleanest structure that can be clearly explained, each structure has a clean reason, and no manual magic numbers, it might be trade offs, just show them clearly"
+  },
+  {
+    "prompt_number": 149,
+    "step_index": 2773,
+    "created_at": "2026-12-23T20:56:51Z",
+    "prompt": "why it go back that much? the cleanest version of our best model right?"
+  },
+  {
+    "prompt_number": 150,
+    "step_index": 2775,
+    "created_at": "2026-12-23T20:58:14Z",
+    "prompt": "what I want is to have the simplest possible model that can best match our current best model to understand what really worked and what is hurting, is that clearly?"
+  },
+  {
+    "prompt_number": 151,
+    "step_index": 2777,
+    "created_at": "2026-12-23T21:02:13Z",
+    "prompt": "and we need it work in all the benchmarks  not by fixing each small issue, but by systematic solution, or tell me it is impossible to solve them all with a clean and clear architecture, why we need the base_sac, isnt it already tested?"
+  },
+  {
+    "prompt_number": 152,
+    "step_index": 2831,
+    "created_at": "2026-12-23T21:25:05Z",
+    "prompt": "why it is still only using little memory? use more"
+  },
+  {
+    "prompt_number": 153,
+    "step_index": 2936,
+    "created_at": "2026-12-23T22:37:09Z",
+    "prompt": "one sentence progress"
+  },
+  {
+    "prompt_number": 154,
+    "step_index": 2940,
+    "created_at": "2026-12-23T22:42:31Z",
+    "prompt": "why still do 150k ablation, we have proven that is not good enough, longer training is essential"
+  },
+  {
+    "prompt_number": 155,
+    "step_index": 2962,
+    "created_at": "2026-12-23T23:00:39Z",
+    "prompt": "faster? prorgess"
+  },
+  {
+    "prompt_number": 156,
+    "step_index": 2979,
+    "created_at": "2026-12-23T23:14:06Z",
+    "prompt": "anything lost"
+  },
+  {
+    "prompt_number": 157,
+    "step_index": 2982,
+    "created_at": "2026-12-23T23:14:15Z",
+    "prompt": "new losers"
+  },
+  {
+    "prompt_number": 158,
+    "step_index": 2984,
+    "created_at": "2026-12-23T23:25:22Z",
+    "prompt": "what the loss tell us"
+  },
+  {
+    "prompt_number": 159,
+    "step_index": 2988,
+    "created_at": "2026-12-23T23:27:27Z",
+    "prompt": "queue this new design right after this round of training, and keep evolving for more general algorithm"
+  },
+  {
+    "prompt_number": 160,
+    "step_index": 3057,
+    "created_at": "2026-12-23T23:53:28Z",
+    "prompt": "progress in one sentence"
+  },
+  {
+    "prompt_number": 161,
+    "step_index": 3067,
+    "created_at": "2026-12-23T23:59:01Z",
+    "prompt": "one sentence takeaway in plain english"
+  },
+  {
+    "prompt_number": 162,
+    "step_index": 3079,
+    "created_at": "2026-12-24T00:10:43Z",
+    "prompt": "so it is only helping, not hurting"
+  },
+  {
+    "prompt_number": 163,
+    "step_index": 3102,
+    "created_at": "2026-12-24T00:42:41Z",
+    "prompt": "compared to other tasks?"
+  },
+  {
+    "prompt_number": 164,
+    "step_index": 3114,
+    "created_at": "2026-12-24T00:45:18Z",
+    "prompt": "other models we already tested\nhow to fix the halfcheetah loss?"
+  },
+  {
+    "prompt_number": 165,
+    "step_index": 3133,
+    "created_at": "2026-12-24T00:47:24Z",
+    "prompt": "for rl itself, what understanding do we have now in clean, plain english, how it learn value, what is the requirement to learn good value, is that necessary, how it give good decision making, representation? what is the right format of actions, what improves learning, what tricks help"
+  },
+  {
+    "prompt_number": 166,
+    "step_index": 3144,
+    "created_at": "2026-12-24T00:51:06Z",
+    "prompt": "I think the ICL style use history, should be able to fix the delay problem? is that already included?"
+  },
+  {
+    "prompt_number": 167,
+    "step_index": 3158,
+    "created_at": "2026-12-24T00:55:34Z",
+    "prompt": "yes keep working"
+  },
+  {
+    "prompt_number": 168,
+    "step_index": 3168,
+    "created_at": "2026-12-24T00:56:42Z",
+    "prompt": "the 1-50 selection for return horizon is very manual and can be not enough for sparse reward scenarios, how to make it less manual and more generalizable? or it is not manual at all by some design"
+  },
+  {
+    "prompt_number": 169,
+    "step_index": 3170,
+    "created_at": "2026-12-24T00:59:29Z",
+    "prompt": "queue them and evolve one by one to make them work"
+  },
+  {
+    "prompt_number": 170,
+    "step_index": 3622,
+    "created_at": "2026-12-24T16:52:01Z",
+    "prompt": "so we now have a final version, do you think all components necessary? do we have full verification?"
+  },
+  {
+    "prompt_number": 171,
+    "step_index": 3627,
+    "created_at": "2026-12-24T16:54:24Z",
+    "prompt": "committted and pushed?"
+  },
+  {
+    "prompt_number": 172,
+    "step_index": 3631,
+    "created_at": "2026-12-24T16:57:34Z",
+    "prompt": "I feel probably we should first solve the performance regression, what do you think"
+  },
+  {
+    "prompt_number": 173,
+    "step_index": 3646,
+    "created_at": "2026-12-24T17:03:19Z",
+    "prompt": "I dont want task specific solution, I want a more general solution, what is the real problem behind the regression, and what is your solution"
+  },
+  {
+    "prompt_number": 174,
+    "step_index": 3650,
+    "created_at": "2026-12-24T17:09:02Z",
+    "prompt": "yes, solve them and proceed, use the available cards and keep evolving try to solve both problem A and B then do the one by one verification and clean up"
+  },
+  {
+    "prompt_number": 175,
+    "step_index": 3757,
+    "created_at": "2026-12-24T19:28:34Z",
+    "prompt": "progress？"
+  },
+  {
+    "prompt_number": 176,
+    "step_index": 3764,
+    "created_at": "2026-12-24T19:30:56Z",
+    "prompt": "why you think c14 can solve the problem?"
+  },
+  {
+    "prompt_number": 177,
+    "step_index": 3772,
+    "created_at": "2026-12-24T19:32:17Z",
+    "prompt": "you should always try to solve it from first principle, for the root problem, not just a per task solution"
+  },
+  {
+    "prompt_number": 178,
+    "step_index": 3794,
+    "created_at": "2026-12-24T19:40:02Z",
+    "prompt": "you should try to solve all those problems, by general fix, think big, you can even propose mechnism shift if necessary. for 1, it makes sense, yes longer prediction depends on the policy, does the collected history fully used? use plain langauge to explain the three problems in highlevel and the solution"
+  },
+  {
+    "prompt_number": 179,
+    "step_index": 3796,
+    "created_at": "2026-12-24T19:42:02Z",
+    "prompt": "but when it see the new state the first time, it already used it to train the critic, the world model, the actor right, so 95% waste is not making sense?"
+  },
+  {
+    "prompt_number": 180,
+    "step_index": 3798,
+    "created_at": "2026-12-24T19:44:06Z",
+    "prompt": "too long, use plain language and short, explain again, the problems the solution"
+  },
+  {
+    "prompt_number": 181,
+    "step_index": 3800,
+    "created_at": "2026-12-24T19:45:41Z",
+    "prompt": "do we need a long horizon predictor?"
+  },
+  {
+    "prompt_number": 182,
+    "step_index": 3802,
+    "created_at": "2026-12-24T19:47:53Z",
+    "prompt": "why need the clock age and need to think if the old action follow the current proxy?"
+  },
+  {
+    "prompt_number": 183,
+    "step_index": 3804,
+    "created_at": "2026-12-24T19:49:21Z",
+    "prompt": "3, dividing seems not good, maybe do some regularization or normalization? why we need a 50-step reply?"
+  },
+  {
+    "prompt_number": 184,
+    "step_index": 3806,
+    "created_at": "2026-12-24T19:52:37Z",
+    "prompt": "give the full solution"
+  },
+  {
+    "prompt_number": 185,
+    "step_index": 3812,
+    "created_at": "2026-12-24T19:55:15Z",
+    "prompt": "that sound reasonable, do it"
+  },
+  {
+    "prompt_number": 186,
+    "step_index": 3821,
+    "created_at": "2026-12-24T19:55:37Z",
+    "prompt": "cards not fully used, push it to extreme"
+  },
+  {
+    "prompt_number": 187,
+    "step_index": 3837,
+    "created_at": "2026-12-24T19:59:22Z",
+    "prompt": "can you also save all my prompts, to a specific dir under this project"
+  },
+  {
+    "prompt_number": 188,
+    "step_index": 3860,
+    "created_at": "2026-12-24T20:15:28Z",
+    "prompt": "based on representation, can the model know where it is uncertain? can that guide the policy to explore that? I think that is curiosity based exploration, does that happen in our design? explicit or implicit, and there seems to be quite a few work?"
+  },
+  {
+    "prompt_number": 189,
+    "step_index": 3886,
+    "created_at": "2026-12-24T20:22:48Z",
+    "prompt": "do you think the curiosity based contrallabity test worth trying?"
+  },
+  {
+    "prompt_number": 190,
+    "step_index": 3888,
+    "created_at": "2026-12-24T20:23:24Z",
+    "prompt": "log that into a design doc"
+  },
+  {
+    "prompt_number": 191,
+    "step_index": 3898,
+    "created_at": "2026-12-24T20:24:42Z",
+    "prompt": "previous we chatted about ICL style, did we do anything with it, based on new results, what do you think about that"
+  },
+  {
+    "prompt_number": 192,
+    "step_index": 3904,
+    "created_at": "2026-12-24T20:33:45Z",
+    "prompt": "why it only use 36GB?"
+  },
+  {
+    "prompt_number": 193,
+    "step_index": 3907,
+    "created_at": "2026-12-24T20:33:58Z",
+    "prompt": "what is your experiment plan?"
+  },
+  {
+    "prompt_number": 194,
+    "step_index": 3911,
+    "created_at": "2026-12-24T20:35:24Z",
+    "prompt": "run the plan automatically, remember to git commit and push all the time"
+  }
+]

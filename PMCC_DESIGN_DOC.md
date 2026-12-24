@@ -382,3 +382,51 @@ To determine which structures inside `PMCC-Unified` (`1,597` LoC) were genuinely
    Accumulate cumulative relative `actor_ema` rotation $\theta_{\text{cum}}(t) = \sum_{\tau \le t} \tau_{\text{ema}} \frac{\|\theta_\tau - \bar{\theta}_\tau\|_2}{\|\bar{\theta}_\tau\|_2}$ and measure each transition's unit-free chordal/logarithmic policy drift since collection:
    $$d_{\text{pol}}(i) = \ln\!\Big(1 + \max\!\big(0,\; \theta_{\text{cum}}(t) - \theta_{\text{cum}}(t_{\text{born}, i})\big)\Big), \qquad v_\gamma(n) = 1 - \gamma^{2(n-1)} \in [0, 1)$$
    Replacing hardcoded `mc_var_vec` and `age_env_steps / 30,000` with $0.18\,g_{\text{nonpos}}\,v_\gamma(n_{i,k})$ and $0.75\,g_{\text{nonpos}}\,d_{\text{pol}}(i)\,v_\gamma(n_{i,k})$ avoids linear arc blow-up at `2,000,000` steps (`c10` linear `3.0·Δθ` scored `0%` on `AdroitHandDoor s0`, whereas **`c11` logarithmic $\ln(1+\Delta\theta)$ hit `100.0%` on both seeds [`3,279.8 ± 7.0`, `#1` AULC `2,788.8`]**) and lifts **`PMCC-Clean` (`c11`)** to **`88.61%` 12-benchmark mean (`+3.32%` over `PMCC-Unified`) and a repository-record `67.2%` 12-benchmark worst-task floor (`+38.6%` over `PMCC-Unified`'s `28.6%`)**.
+
+---
+
+## 10. First-Principles Unified Synthesis (`c14_first_principles`) & 6-Arm Leave-One-Out Knockout Matrix (`f1`–`f6`)
+
+Diagnostic isolation on `c12_unbiased_snr` and `c13_aligned_causal_rep` ([`results/pmcc_evolve_c12_c13`](file:///data/jiefeng/agent-exploration/rl/results/pmcc_evolve_c12_c13)) exposed three deeper root principles behind all remaining regressions (`Walker2d-PosOnly`, `HalfCheetah-LatentPhys`, `DMC-Humanoid-Walk` plateau freeze, and `StackCube` actuator sensitivity):
+
+1. **Module 1 — Split Physics / Task Firewall Without Extra Long-Horizon Bloat:**
+   * In `c13`, giving `z_mh` long-horizon outcome awareness immediately solved `walker2d_posonly` (`3,532.6 → 5,226.6 ± 506.4`), **but** letting `100`-step policy-dependent returns and pre-action `inv_act` flow backward through `z_mh -> h_hist` corrupted the 7-step `(Δo, a)` System-ID stem on mid-episode physics shifts (`halfcheetah_latentphys` `1,142.4`).
+   * **First-principles fix (`c14_first_principles`):** Delete the separate long-horizon predictor head (`mh_outcome_head`) completely; route `0.08×` value geometry from the *existing* off-policy-filtered `v_ctrl` head exclusively into `z_task = f(u_t, sg(h_hist))` (`0.00e+00` gradient into `hist_in, conv1, conv2, sys_proj`); and fit continuous action-identifiability $g_\omega(\text{sg}(z_0), z_k - \text{sg}(z_0)) \to a_0$ with pre-action $z_0$ detached so it grounds `step_physics(z, a)` actuator Jacobians without behavior-policy memorization.
+2. **Module 2 — Direct Current-Policy Future-Action Agreement (Eliminating Both Clock Age & `pol_arc` Proxies):**
+   * Both wall-clock age (`age / 30k`) and parameter movement (`pol_arc = f(Δθ)`) are indirect proxies for whether a stored multi-step replay segment reflects **today's policy**.
+   * **First-principles fix:** At the sampled quartet bootstrap states $(s_{t+1}, s_{t+n_{\text{low}}}, s_{t+n_{\text{high}}})$ where `actor_ema` is *already* evaluated, compute the direct Student-$t$ / Excess-NLL divergence $D_{\text{pol}}(n)$ of the trajectory's actual continuation actions under `actor_ema` today (`≡ 0` whenever an old trajectory still matches today's policy, distinguishing *"an old policy's mistake"* from *"today's critic overestimating"*), paired with unconditional $0.18\,v_\gamma(n)$ MC variance and twin-critic epistemic breakthrough margin $\sigma_{\text{ep}} = \frac{1}{2}|Q_1 - Q_2|$.
+3. **Module 3 — Regularized Advantage Normalization (`(J - mean(J)) / sqrt(spread² + 1)`):**
+   * Raw division `J / clamp(S, 0.05)` acts as a `0 / 0` noise amplifier on flat zero-reward plateaus (`spread ≈ 0.01 < 0.22` single histogram bin width), driving dual entropy temperature `alpha -> 1e-4` (`c8 s0`, `c11 s1`, `c12/c13 s0,s1` on `dmc_humanoid_walk`).
+   * **First-principles fix:** Normalize advantage with `+ 1` ridge regularization, $\tilde{A}(s, a) = (J(s, a) - \bar{J}) / \sqrt{s_{\text{raw}}^2 + 1}$, which normalizes large returns (`spread = 500 -> ÷ 500`) while leaving near-zero plateau ripples un-amplified (`spread = 0.01 -> ÷ 1`) with zero hard clamps.
+4. **Simultaneous 6-Arm Leave-One-Out Necessity Knockouts (`f1`–`f6`):**
+   * `f1_no_v_rep` (no `0.08×` `v_ctrl -> z_task` grad), `f2_no_inv_phys` (no forward `inv_act` grounding), `f3_no_sys_id` (no `sys_accel_head`), `f4_no_pess_clamp` (no `-0.15 * disagree` or `[0.15, 0.65]` $\lambda_{\text{phys}}$ clamp), `f5_no_jump` (no $2\sigma_Z$ `jump_loss`), and `f6_no_mve_rollout` (no 3-step `step_physics` actor rollout). Any component whose removal does not hurt will be permanently stripped in cleanup.
+
+---
+
+## 11. Logged Design Proposal: Plateau-Gated Controllable Curiosity (`c15_curiosity` — The 3-Way Epistemic Uncertainty Sign Test)
+
+### 11.1 Core Question: How Should Representation Uncertainty Guide the Policy?
+Module 1's ensemble latent dynamics `step_physics(z, a)` already computes epistemic transition uncertainty directly in representation space:
+$$\text{disagree}(z_t, a_t) = \frac{1}{3}\sum_{k=1}^{3} \text{Var}_{m=1..M}\!\big(\hat{z}_{t+k}^{(m)}\big).$$
+In RL literature, epistemic world-model disagreement has been used with **two opposite signs**:
+* **Offline / Model-Based Pessimism (`-β · disagree`, e.g., MOPO, COMBO, `PMCC` `c1`–`c14`):** Penalizes unfamiliar latent transitions so the actor does not exploit world-model hallucinations.
+* **Intrinsic Curiosity / Active Exploration (`+β · disagree`, e.g., ICM [Pathak et al. 2017], RND [Burda et al. 2019], Plan2Explore [Sekar et al. 2020]):** Rewards actions that lead to high epistemic disagreement so the policy actively seeks unvisited transitions.
+
+### 11.2 Why Naive Curiosity Fails on Control — And Why `c14`'s Two Primitives Solve Both Traps Automatically
+Naive `+β · disagree` suffers from **two classic failure modes**:
+1. **The "Noisy-TV" / Uncontrollable-Noise Trap:** If $z_t$ encodes background or uncontrollable sensor variation, prediction error stays high forever in random states that the agent's actions cannot control.
+   * **Already solved in `c14` by `inv_act`-grounded dynamics:** Because `step_physics(z, a)` is grounded by detached-state forward action identifiability $g_{\text{sg}(\omega)}(\text{sg}(z_0), \hat{z}_k - \text{sg}(z_0)) \to a_0$ on fixed-radius hyperspheres, `disagree(z_t, a_t)` specifically measures epistemic uncertainty over **action-controllable physical consequences**.
+2. **The "Novel Crash" Trap on High-DoF Locomotion (`Humanoid`, `Walker2d`):** Once an agent learns to run (`return = 6,000+`), the least-visited, highest-uncertainty states in the universe are **violent mid-air flips and crashes**. A permanent `+β · disagree` bonus pulls the running policy off narrow balance ridges just to observe novel crash dynamics.
+   * **Solved cleanly without timers or schedules via `c14`'s `+ 1` Regularized Scale:** Define the **Plateau-Gated Controllable Curiosity** objective:
+     $$\mathcal{J}_{\text{curious}}(s_t, a_t) = \frac{J(s_t, a_t) - \bar{J}}{\sqrt{s_{\text{raw}}^2 + 1}} \;+\; \underbrace{\frac{\beta_{\text{cur}}}{\sqrt{s_{\text{raw}}^2 + 1}}\,\text{disagree}(z_t, a_t)}_{\text{Active on flat plateaus }(s_{\text{raw}} \ll 1),\text{ vanishes once task reward appears }(s_{\text{raw}} \gg 1)} \;+\; \alpha\,\mathcal{H}\big(\pi(\cdot \mid s_t)\big).$$
+   * **Exact asymptotic behavior (`0` timers, `0` task switches):**
+     * **On a flat zero-reward plateau** ($s_{\text{raw}} \approx 0.01 \ll 1$, e.g., before discovering upright stride, sparse swing-up, or door-latch contact): $\frac{1}{\sqrt{s_{\text{raw}}^2 + 1}} \approx 1.0$, so controllable curiosity actively steers exploration toward unvisited controllable transitions rather than dithering around a rigid posture.
+     * **Once real extrinsic reward structure is discovered** ($s_{\text{raw}} = 30\text{–}600 \gg 1$): $\frac{1}{\sqrt{s_{\text{raw}}^2 + 1}} \in [0.0016, 0.033] \to 0$, so curiosity automatically fades out by $30\times\text{–}600\times$ without ever distracting high-return locomotion or precision insertion into novel crashes.
+
+### 11.3 Clean 3-Way Controlled Uncertainty-Sign Experiment
+Testing `c15_curiosity` alongside `c14_first_principles` and `f4_no_pess_clamp` completes an exact **single-factor 3-way sign sweep** on representation uncertainty (`0` extra networks, `0` extra heads):
+| Arm | Uncertainty Term on `disagree(z_t, a_t)` | Behavioral Role |
+| :--- | :--- | :--- |
+| **`c14_first_principles`** | **`-0.15 · disagree`** *(Pessimistic)* | Avoid high model-uncertainty transitions *(running)* |
+| **`f4_no_pess_clamp`** | **`0.0 · disagree`** *(Neutral)* | Pure inverse-variance precision blend $\lambda_{\text{phys}}$ *(running)* |
+| **`c15_curiosity`** | **`+0.15 · disagree / sqrt(s_raw² + 1)`** *(Plateau-Curious)* | Seek controllable epistemic novelty **only** when extrinsic value spread $s_{\text{raw}} \ll 1$; vanish when $s_{\text{raw}} \gg 1$ |
