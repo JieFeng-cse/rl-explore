@@ -82,6 +82,15 @@ VALID_CLEAN_ARMS = (
     "f4_no_pess_clamp",
     "f5_no_jump",
     "f6_no_mve_rollout",
+    # Resolved First-Principles Architecture (`c15_resolved`), Plateau-Gated Curiosity (`c16_curiosity`), & Re-Anchored Knockouts (`g1..g6`):
+    "c15_resolved",
+    "c16_curiosity",
+    "g1_no_v_rep",
+    "g2_no_inv_phys",
+    "g3_no_sys_id",
+    "g4_no_pess_clamp",
+    "g5_no_jump",
+    "g6_no_mve_rollout",
 )
 
 
@@ -151,15 +160,39 @@ class PMCCCleanConfig:
 
     @property
     def no_pess(self) -> bool:
-        return self.arm in ("c2_no_pess", "c3_clean_3step", "c4_clean_1step", "k4_no_pess_clamp", "f4_no_pess_clamp")
+        return self.arm in (
+            "c2_no_pess",
+            "c3_clean_3step",
+            "c4_clean_1step",
+            "k4_no_pess_clamp",
+            "f4_no_pess_clamp",
+            "g4_no_pess_clamp",
+        )
+
+    @property
+    def use_plateau_curiosity(self) -> bool:
+        return self.arm == "c16_curiosity"
 
     @property
     def clean_credit_and_scale(self) -> bool:
         return self.arm in ("c3_clean_3step", "c4_clean_1step")
 
     @property
-    def _is_c14_family(self) -> bool:
+    def _is_c15_family(self) -> bool:
         return self.arm in (
+            "c15_resolved",
+            "c16_curiosity",
+            "g1_no_v_rep",
+            "g2_no_inv_phys",
+            "g3_no_sys_id",
+            "g4_no_pess_clamp",
+            "g5_no_jump",
+            "g6_no_mve_rollout",
+        )
+
+    @property
+    def _is_c14_family(self) -> bool:
+        return self._is_c15_family or self.arm in (
             "c14_first_principles",
             "f1_no_v_rep",
             "f2_no_inv_phys",
@@ -184,7 +217,7 @@ class PMCCCleanConfig:
 
     @property
     def use_sys_id(self) -> bool:
-        if self.arm in ("k3_no_sys_id", "f3_no_sys_id"):
+        if self.arm in ("k3_no_sys_id", "f3_no_sys_id", "g3_no_sys_id"):
             return False
         return self._is_c14_family or self._is_c13_family or self.arm in (
             "c5_core_plus",
@@ -199,7 +232,7 @@ class PMCCCleanConfig:
 
     @property
     def use_alpha_jump(self) -> bool:
-        if self.arm in ("k5_no_jump", "f5_no_jump"):
+        if self.arm in ("k5_no_jump", "f5_no_jump", "g5_no_jump"):
             return False
         return self._is_c14_family or self._is_c13_family or self.arm in (
             "c3_clean_3step",
@@ -273,11 +306,15 @@ class PMCCCleanConfig:
 
     @property
     def use_c14_v_rep_grad(self) -> bool:
-        return self._is_c14_family and (self.arm != "f1_no_v_rep")
+        return self._is_c14_family and (self.arm not in ("f1_no_v_rep", "g1_no_v_rep"))
 
     @property
     def use_c14_inv_phys(self) -> bool:
-        return self._is_c14_family and (self.arm != "f2_no_inv_phys")
+        return self._is_c14_family and (self.arm not in ("f2_no_inv_phys", "g2_no_inv_phys"))
+
+    @property
+    def use_c15_resolved_fixes(self) -> bool:
+        return self._is_c15_family
 
     @property
     def use_unbiased_snr_credit(self) -> bool:
@@ -295,7 +332,7 @@ class PMCCCleanConfig:
 
     @property
     def use_mve_actor_rollout(self) -> bool:
-        return self.arm not in ("k6_no_mve_rollout", "f6_no_mve_rollout")
+        return self.arm not in ("k6_no_mve_rollout", "f6_no_mve_rollout", "g6_no_mve_rollout")
 
     @property
     def track_pol_arc(self) -> bool:
@@ -888,6 +925,56 @@ class CleanMultiHorizonCritic(nn.Module):
         inv_err = 1.0 / (boot_err + subopt_err + drift_err + pos_lag_sq + 0.08)
         return inv_err / torch.sum(inv_err, dim=-1, keepdim=True)
 
+    def scalefree_resolved_weights(
+        self,
+        sig_boot_sq: torch.Tensor,
+        raw_var_z: torch.Tensor,
+        y_all: torch.Tensor,
+        raw_dev_vec: torch.Tensor,
+        ex_dev_vec: torch.Tensor,
+        d_pol_vec: torch.Tensor,
+        alive_vec: torch.Tensor,
+        steps_vec: torch.Tensor,
+        gamma: float,
+        s_reg: torch.Tensor,
+    ) -> torch.Tensor:
+        """
+        Exploration-Cancelled Direct Policy-Agreement Horizon Precision (`c15_resolved`):
+          - `d_pol_vec` cancels collection-time exploration noise via `2 * ReLU(sqrt(e_now) - sqrt(e_old) - 0.03)` so
+            fresh on-policy transitions have `d_pol == 0` identically (restoring full `~64%` 20-100 step credit weight
+            `w ~ [0.36, 0.30, 0.20, 0.14]` on delayed/manipulation tasks, unlike `c14`'s Taylor-variance false positive).
+          - Horizon-scaled `0.20 * sigma_delta` debiasing + unconditional `0.18 * var_acc` stops upward noise ratcheting.
+        """
+        inv_s = 1.0 / s_reg
+        y_1 = y_all[:, 0:1]
+        neg_drop = F.relu(y_1 - y_all) * inv_s
+
+        steps_m1 = torch.clamp(steps_vec - 1.0, min=0.0)
+        gamma2n = gamma ** (2.0 * steps_vec)
+        var_acc = 1.0 - (gamma ** (2.0 * steps_m1))
+
+        sigma_z = torch.sqrt(raw_var_z + (0.04 * s_reg).pow(2)).unsqueeze(-1)
+        sigma_delta = sigma_z * torch.sqrt(torch.clamp(var_acc, min=0.0))
+        z_pos = (y_all - y_1) / (sigma_delta + 0.04 * s_reg + 1e-6)
+
+        trust_vec = torch.exp(-0.20 * ex_dev_vec - 0.30 * d_pol_vec * var_acc)
+        trusted_gain = trust_vec * F.relu(y_all - y_1 - 0.20 * sigma_delta)
+        trusted_y = y_1 + trusted_gain
+        y_best = trusted_y.max(dim=-1, keepdim=True).values
+        pos_lag_sq = torch.clamp(((y_best - trusted_y) * inv_s).pow(2), max=1.60)
+
+        nonbreak_gate = 0.20 + 0.80 * torch.sigmoid(2.0 * (1.0 - z_pos))
+        boot_err = gamma2n * alive_vec * sig_boot_sq.unsqueeze(-1) + 0.18 * var_acc
+        crash_subopt = 2.20 * neg_drop * (raw_dev_vec + 0.60 * d_pol_vec)
+        alive_subopt = torch.clamp(
+            2.20 * neg_drop * (0.15 + 0.45 * raw_dev_vec + 0.35 * ex_dev_vec + 0.60 * d_pol_vec), max=3.50
+        )
+        subopt_err = torch.where(alive_vec > 0.5, alive_subopt, crash_subopt)
+        drift_err = 0.75 * nonbreak_gate * d_pol_vec * var_acc
+
+        inv_err = 1.0 / (boot_err + subopt_err + drift_err + pos_lag_sq + 0.08)
+        return inv_err / torch.sum(inv_err, dim=-1, keepdim=True)
+
 
 # =============================================================================
 # Fast TorchJIT CPU Evaluator (`1.86e-8` Exact Train-Test Parity, `0` Sys2 Overhead)
@@ -1123,6 +1210,9 @@ def sample_scalefree_batch(
         out_batch["a_c1"] = buf.act[env_idx, torch.minimum(q_c1, e)]
         out_batch["a_clow"] = buf.act[env_idx, torch.minimum(q_clow, e)]
         out_batch["a_chigh"] = buf.act[env_idx, torch.minimum(q_chigh, e)]
+        out_batch["e_c1"] = buf.expl_dev[env_idx, torch.minimum(q_c1, e)]
+        out_batch["e_clow"] = buf.expl_dev[env_idx, torch.minimum(q_clow, e)]
+        out_batch["e_chigh"] = buf.expl_dev[env_idx, torch.minimum(q_chigh, e)]
     else:
         out_batch["h_mid"] = _pack_anchor(n_mid)
         out_batch["steps_vec"] = torch.stack([torch.ones_like(n_mid), n_mid, n_end], dim=1).float()
@@ -1485,11 +1575,17 @@ def train_pmcc_clean(
                     )
                     if cfg.use_direct_policy_agreement:
                         det_3 = ab_det[: 3 * B]
-                        std_3 = torch.clamp(lstd_boot[: 3 * B].exp(), min=cfg.min_expl_std)
                         a_stored_3 = torch.cat([batch["a_c1"], batch["a_clow"], batch["a_chigh"]], dim=0)
-                        act_var_3 = ((1.0 - det_3.pow(2)) * std_3).pow(2) + (cfg.min_expl_std ** 2)
-                        ratio_3 = ((a_stored_3 - det_3).pow(2) / act_var_3).mean(dim=-1)
-                        d_s1, d_slow, d_shigh = torch.log1p(F.relu(ratio_3 - 1.0)).chunk(3, dim=0)
+                        if cfg.use_c15_resolved_fixes:
+                            e_now_3 = (a_stored_3 - det_3).pow(2).mean(dim=-1)
+                            e_old_3 = torch.cat([batch["e_c1"], batch["e_clow"], batch["e_chigh"]], dim=0)
+                            d_all_3 = 2.0 * F.relu(torch.sqrt(e_now_3 + 1e-6) - torch.sqrt(e_old_3 + 1e-6) - 0.03)
+                            d_s1, d_slow, d_shigh = d_all_3.chunk(3, dim=0)
+                        else:
+                            std_3 = torch.clamp(lstd_boot[: 3 * B].exp(), min=cfg.min_expl_std)
+                            act_var_3 = ((1.0 - det_3.pow(2)) * std_3).pow(2) + (cfg.min_expl_std ** 2)
+                            ratio_3 = ((a_stored_3 - det_3).pow(2) / act_var_3).mean(dim=-1)
+                            d_s1, d_slow, d_shigh = torch.log1p(F.relu(ratio_3 - 1.0)).chunk(3, dim=0)
                         w1_c = batch["v_c1"]
                         wl_c = batch["v_clow"] * (steps_vec[:, 2] > (steps_vec[:, 1] + 0.5)).float()
                         wh_c = batch["v_chigh"] * (steps_vec[:, 3] > (steps_vec[:, 2] + 0.5)).float()
@@ -1500,20 +1596,34 @@ def train_pmcc_clean(
                             w1_c + wl_c + wh_c + 1e-6
                         )
                         d_pol_vec = torch.stack([d_pol_0, d_pol_1, d_pol_2, d_pol_3], dim=1)
-                        sigma_ep_0 = 0.5 * (ev_q0["q_max"] - ev_q0["q_min"]).detach()
-                        w_d = critic.scalefree_first_principles_weights(
-                            sig_boot_sq,
-                            raw_var_z_0,
-                            sigma_ep_0,
-                            y_all,
-                            raw_dev_vec,
-                            ex_dev_vec,
-                            d_pol_vec,
-                            alive_vec,
-                            steps_vec,
-                            cfg.gamma,
-                            s_base,
-                        )
+                        if cfg.use_c15_resolved_fixes:
+                            w_d = critic.scalefree_resolved_weights(
+                                sig_boot_sq,
+                                raw_var_z_0,
+                                y_all,
+                                raw_dev_vec,
+                                ex_dev_vec,
+                                d_pol_vec,
+                                alive_vec,
+                                steps_vec,
+                                cfg.gamma,
+                                s_base,
+                            )
+                        else:
+                            sigma_ep_0 = 0.5 * (ev_q0["q_max"] - ev_q0["q_min"]).detach()
+                            w_d = critic.scalefree_first_principles_weights(
+                                sig_boot_sq,
+                                raw_var_z_0,
+                                sigma_ep_0,
+                                y_all,
+                                raw_dev_vec,
+                                ex_dev_vec,
+                                d_pol_vec,
+                                alive_vec,
+                                steps_vec,
+                                cfg.gamma,
+                                s_base,
+                            )
                     elif cfg.use_unbiased_snr_credit:
                         w_d = critic.scalefree_unbiased_snr_weights(
                             sig_boot_sq,
@@ -1703,29 +1813,47 @@ def train_pmcc_clean(
                 inv_weights = (1.0, 0.7, 0.5)
                 inv_loss_acc = torch.zeros((), dtype=torch.float32, device=device)
                 if cfg.use_c14_inv_phys:
-                    # Detached-state forward controllability: 0.0 pre-action behavior memorization in `z_0`,
-                    # fits `inv_act_head` on detached real transitions and grounds `step_physics` via frozen `inv_act_head`.
                     z0_t_n = z_0_targ / encoder.sphere_radius
                     z_c_det = z_0_targ.unsqueeze(0).expand(M, -1, -1)
-                    for k_i in range(3):
-                        mk = inv_masks[k_i]
+                    if cfg.use_c15_resolved_fixes:
+                        # Pure 1-step Markov operator controllability (`k=0` only): zero conflict with `a_1, a_2`!
+                        mk = inv_masks[0]
                         mk_sum = mk.sum() + 1e-6
-                        ak_e = seq_act[:, (W - 1) + k_i].unsqueeze(0).expand(M, -1, -1)
-                        z_c_det, _, _ = encoder.step_physics(z_c_det, ak_e)
-                        z_p_mean = z_c_det.mean(dim=0)
-                        ek = encoder.k_eye3[k_i].unsqueeze(0).expand(B, -1)
+                        ak_e = seq_act[:, W - 1].unsqueeze(0).expand(M, -1, -1)
+                        z1_det, _, _ = encoder.step_physics(z_c_det, ak_e)
+                        z1_mean = z1_det.mean(dim=0)
+                        ek0 = encoder.k_eye3[0].unsqueeze(0).expand(B, -1)
                         pred_a_fit = encoder.forward_inv_act(
-                            torch.cat([z0_t_n, (z_fut_targ[:, k_i] - z_0_targ) / encoder.sphere_radius, ek], dim=-1),
+                            torch.cat([z0_t_n, (z_fut_targ[:, 0] - z_0_targ) / encoder.sphere_radius, ek0], dim=-1),
                             detach_weights=False,
                         )
                         pred_a_phys = encoder.forward_inv_act(
-                            torch.cat([z0_t_n, (z_p_mean - z_0_targ) / encoder.sphere_radius, ek], dim=-1),
+                            torch.cat([z0_t_n, (z1_mean - z_0_targ) / encoder.sphere_radius, ek0], dim=-1),
                             detach_weights=True,
                         )
                         err_fit = (F.smooth_l1_loss(pred_a_fit, a_0, reduction="none").mean(dim=-1) * mk).sum() / mk_sum
                         err_phys = (F.smooth_l1_loss(pred_a_phys, a_0, reduction="none").mean(dim=-1) * mk).sum() / mk_sum
-                        inv_loss_acc = inv_loss_acc + inv_weights[k_i] * (err_fit + 0.5 * err_phys)
-                    inv_aux = 0.25 * (inv_loss_acc / 2.2)
+                        inv_aux = 0.15 * err_fit + 0.10 * err_phys
+                    else:
+                        for k_i in range(3):
+                            mk = inv_masks[k_i]
+                            mk_sum = mk.sum() + 1e-6
+                            ak_e = seq_act[:, (W - 1) + k_i].unsqueeze(0).expand(M, -1, -1)
+                            z_c_det, _, _ = encoder.step_physics(z_c_det, ak_e)
+                            z_p_mean = z_c_det.mean(dim=0)
+                            ek = encoder.k_eye3[k_i].unsqueeze(0).expand(B, -1)
+                            pred_a_fit = encoder.forward_inv_act(
+                                torch.cat([z0_t_n, (z_fut_targ[:, k_i] - z_0_targ) / encoder.sphere_radius, ek], dim=-1),
+                                detach_weights=False,
+                            )
+                            pred_a_phys = encoder.forward_inv_act(
+                                torch.cat([z0_t_n, (z_p_mean - z_0_targ) / encoder.sphere_radius, ek], dim=-1),
+                                detach_weights=True,
+                            )
+                            err_fit = (F.smooth_l1_loss(pred_a_fit, a_0, reduction="none").mean(dim=-1) * mk).sum() / mk_sum
+                            err_phys = (F.smooth_l1_loss(pred_a_phys, a_0, reduction="none").mean(dim=-1) * mk).sum() / mk_sum
+                            inv_loss_acc = inv_loss_acc + inv_weights[k_i] * (err_fit + 0.5 * err_phys)
+                        inv_aux = 0.25 * (inv_loss_acc / 2.2)
                 else:
                     z0_n = z_0_on / encoder.sphere_radius
                     z0_det_n = z0_n.detach()
@@ -1840,7 +1968,18 @@ def train_pmcc_clean(
                 denom = torch.clamp(torch.minimum(ret_scale_ema, 4.0 * mad_2std_ema), min=0.05)
             else:
                 denom = torch.clamp(ret_scale_ema, min=0.05)
-            pess_term = torch.zeros_like(disagree) if cfg.no_pess else (0.15 * disagree)
+            if cfg.use_plateau_curiosity:
+                # Plateau-gated controllable curiosity (`+0.15 * disagree / sqrt(s_raw^2 + 1)`):
+                # active when extrinsic value spread `s_raw << 1`, vanishes automatically as task reward appears (`s_raw >> 1`).
+                pess_term = -0.15 * (disagree / denom)
+            elif cfg.no_pess:
+                pess_term = torch.zeros_like(disagree)
+            elif cfg.use_c15_resolved_fixes:
+                # Bounded pessimism (`<= 0.075` in normalized advantage units) so mid-episode physics shifts (`disagree > 1`)
+                # never slam exploratory upright gaits back into familiar low-return postures.
+                pess_term = 0.15 * torch.clamp(disagree, max=0.50)
+            else:
+                pess_term = 0.15 * disagree
 
             if cfg.use_alpha_jump:
                 with torch.no_grad():

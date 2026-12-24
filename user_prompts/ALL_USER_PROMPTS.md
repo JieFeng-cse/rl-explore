@@ -1,7 +1,7 @@
 # All User Prompts — RL Exploration & PMCC Evolution
 
 - **Conversation ID:** `f5dfc86f-78b7-41e9-8f9b-77d419602335`
-- **Total Explicit User Prompts:** `194`
+- **Total Explicit User Prompts:** `198`
 
 ---
 
@@ -784,3 +784,19 @@ what is your experiment plan?
 ### Prompt #194 (`2026-12-24T20:35:24Z`, step `3911`)
 
 run the plan automatically, remember to git commit and push all the time
+
+### Prompt #195 (`2026-12-24T20:45:04Z`, step `3917`)
+
+wave 3 should start upon the final working method, not the pmcc clean which is the old model
+
+### Prompt #196 (`2026-12-24T21:07:52Z`, step `3927`)
+
+progress
+
+### Prompt #197 (`2026-12-24T21:51:55Z`, step `3941`)
+
+one sentence each plain language，good news and bad news
+
+### Prompt #198 (`2026-12-24T21:59:07Z`, step `3945`)
+
+solvet the problem

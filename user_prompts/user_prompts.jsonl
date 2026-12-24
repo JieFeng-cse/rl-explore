@@ -192,3 +192,7 @@
 {"prompt_number": 192, "step_index": 3904, "created_at": "2026-12-24T20:33:45Z", "prompt": "why it only use 36GB?"}
 {"prompt_number": 193, "step_index": 3907, "created_at": "2026-12-24T20:33:58Z", "prompt": "what is your experiment plan?"}
 {"prompt_number": 194, "step_index": 3911, "created_at": "2026-12-24T20:35:24Z", "prompt": "run the plan automatically, remember to git commit and push all the time"}
+{"prompt_number": 195, "step_index": 3917, "created_at": "2026-12-24T20:45:04Z", "prompt": "wave 3 should start upon the final working method, not the pmcc clean which is the old model"}
+{"prompt_number": 196, "step_index": 3927, "created_at": "2026-12-24T21:07:52Z", "prompt": "progress"}
+{"prompt_number": 197, "step_index": 3941, "created_at": "2026-12-24T21:51:55Z", "prompt": "one sentence each plain language，good news and bad news"}
+{"prompt_number": 198, "step_index": 3945, "created_at": "2026-12-24T21:59:07Z", "prompt": "solvet the problem"}

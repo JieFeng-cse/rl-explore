@@ -413,17 +413,19 @@ def main() -> None:
         tag = "pmcc_evolve_c12_c13_summary.json" if args.mode == "evolve_wave_ab" else "pmcc_knockout_verify_summary.json"
         summary_out = root / "results" / tag
     elif args.mode == "extreme_c14_full":
+        main_arm = "c15_resolved"
         arms = (
             [x.strip() for x in args.arms.split(",") if x.strip()]
             if args.arms
             else [
-                "c14_first_principles",
-                "f1_no_v_rep",
-                "f2_no_inv_phys",
-                "f3_no_sys_id",
-                "f4_no_pess_clamp",
-                "f5_no_jump",
-                "f6_no_mve_rollout",
+                "c15_resolved",
+                "c16_curiosity",
+                "g1_no_v_rep",
+                "g2_no_inv_phys",
+                "g3_no_sys_id",
+                "g4_no_pess_clamp",
+                "g5_no_jump",
+                "g6_no_mve_rollout",
             ]
         )
         seeds = [0, 1, 2]
@@ -432,26 +434,26 @@ def main() -> None:
             "walker2d_posonly",
             "dmc_humanoid_walk",
             "hopper_delayed50",
-            "humanoid",
             "mw_peg_insert",
+            "humanoid",
             "dmc_cartpole_sparse",
             "mw_drawer_open",
         ]
         ext_order = ["ms3_stack_cube", "ms3_peg_insert_side", "ms3_pick_cube", "adroit_hand_door"]
-        # 1. Top priority: `c14_first_principles` full 3-seed 12-benchmark suite (24 canonical + 12 external 2M = 36 runs)
-        if "c14_first_principles" in arms:
+        # 1. Top priority: `c15_resolved` full 3-seed 12-benchmark suite (24 canonical + 12 external 2M = 36 runs)
+        if main_arm in arms:
             for task in canon_order:
                 spec = TASK_SPECS[task]
                 for s in (0, 1, 2):
-                    jobs.append(("c14_first_principles", task, s, int(spec.budget_steps), int(spec.eval_interval), 8, 0.125, args.batch_size, 1))
+                    jobs.append((main_arm, task, s, int(spec.budget_steps), int(spec.eval_interval), 8, 0.125, args.batch_size, 1))
             for ext_t in ext_order:
                 n_e = 128 if ext_t.startswith("ms3_") else 32
                 utd_e = 0.25 if ext_t == "adroit_hand_door" else 0.125
                 cost_e = 1 if ext_t == "adroit_hand_door" else 2
                 for s in (0, 1, 2):
-                    jobs.append(("c14_first_principles", ext_t, s, 2_000_000, 250_000, n_e, utd_e, args.batch_size, cost_e))
-        # 2. Simultaneous 6-arm leave-one-out necessity knockouts (`f1..f6`: 8x3 canonical + 4x2 external 2M = 192 runs)
-        ko_arms = [a for a in arms if a != "c14_first_principles"]
+                    jobs.append((main_arm, ext_t, s, 2_000_000, 250_000, n_e, utd_e, args.batch_size, cost_e))
+        # 2. Plateau-gated curiosity (`c16_curiosity`) + 6-arm leave-one-out necessity knockouts (`g1..g6`)
+        ko_arms = [a for a in arms if a != main_arm]
         for task in canon_order:
             spec = TASK_SPECS[task]
             for arm in ko_arms:
@@ -465,7 +467,7 @@ def main() -> None:
                 for s in (0, 1):
                     jobs.append((arm, ext_t, s, 2_000_000, 250_000, n_e, utd_e, args.batch_size, cost_e))
         tasks = canon_order + ext_order
-        summary_out = root / "results" / "pmcc_c14_extreme_master_knockout_summary.json"
+        summary_out = root / "results" / "pmcc_c15_resolved_master_knockout_summary.json"
     else:
         arms = [args.arm]
         tasks = list(ALL_TASKS)
@@ -512,24 +514,24 @@ def main() -> None:
             active_By_gpu[g] = still
 
         if args.mode == "extreme_c14_full":
-            if (not saved_c14_canon) and ("c14_first_principles" in arms):
-                if all((res_dir / "c14_first_principles" / f"{ct}_seed{cs}.json").exists() for ct in ALL_TASKS for cs in (0, 1, 2)):
+            if (not saved_c14_canon) and ("c15_resolved" in arms):
+                if all((res_dir / "c15_resolved" / f"{ct}_seed{cs}.json").exists() for ct in ALL_TASKS for cs in (0, 1, 2)):
                     aggregate_summary(
                         res_dir,
-                        ["c14_first_principles"],
+                        ["c15_resolved"],
                         list(ALL_TASKS),
                         [0, 1, 2],
-                        root / "results" / "pmcc_c14_canonical_8task_summary.json",
+                        root / "results" / "pmcc_c15_resolved_canonical_8task_summary.json",
                     )
                     saved_c14_canon = True
-            if (not saved_c14_full12) and ("c14_first_principles" in arms):
-                if all((res_dir / "c14_first_principles" / f"{t}_seed{cs}.json").exists() for t in tasks for cs in (0, 1, 2)):
+            if (not saved_c14_full12) and ("c15_resolved" in arms):
+                if all((res_dir / "c15_resolved" / f"{t}_seed{cs}.json").exists() for t in tasks for cs in (0, 1, 2)):
                     aggregate_summary(
                         res_dir,
-                        ["c14_first_principles"],
+                        ["c15_resolved"],
                         tasks,
                         [0, 1, 2],
-                        root / "results" / "pmcc_c14_full_12benchmark_3seed_summary.json",
+                        root / "results" / "pmcc_c15_resolved_full_12benchmark_3seed_summary.json",
                     )
                     saved_c14_full12 = True
 
