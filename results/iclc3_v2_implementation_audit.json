@@ -1,0 +1,67 @@
+{
+  "parity_err": 1.862645149230957e-08,
+  "sys_pose_leak": 0.0,
+  "icl_pose_leak": 0.0,
+  "val_leak": 0.0,
+  "smoke": {
+    "nan_count": 0,
+    "steps_per_sec": 70.9,
+    "final_ret_scale": 6.7608,
+    "final_loc_scale": 2.8984,
+    "final_lam_phys": 0.2938,
+    "final_w_horizons": [
+      0.5685,
+      0.3056,
+      0.0737,
+      0.0522
+    ],
+    "final_b1_sq": 0.1613,
+    "final_alpha": 0.01489,
+    "final_log_std": -0.2432,
+    "critic_grad_norm": 1.0319,
+    "encoder_grad_norm": 1.2062,
+    "actor_grad_norm": 0.1226,
+    "final_distill_frac": 0.3691,
+    "priority_ring_size": 176,
+    "proposal_bank_size": 44,
+    "multi_horizon_probe": {
+      "n_probe_states": 272,
+      "per_horizon": {
+        "H=1": {
+          "pearson_r": -0.1493,
+          "raw_r2": -4941.5961,
+          "true_mean": -0.28,
+          "pred_mean": 0.07
+        },
+        "H=5": {
+          "pearson_r": -0.1493,
+          "raw_r2": -4780.7387,
+          "true_mean": -1.41,
+          "pred_mean": -0.02
+        },
+        "H=20": {
+          "pearson_r": -0.0706,
+          "raw_r2": -9785.298,
+          "true_mean": -5.62,
+          "pred_mean": 0.62
+        },
+        "H=50": {
+          "pearson_r": -0.0539,
+          "raw_r2": -432.3189,
+          "true_mean": -13.25,
+          "pred_mean": -4.12
+        },
+        "H=100": {
+          "pearson_r": -0.0278,
+          "raw_r2": -168.3769,
+          "true_mean": -21.62,
+          "pred_mean": 1.37
+        }
+      },
+      "pred_scale_ratio_H100_over_H1": 82.125,
+      "c_sys_erank_pct": 47.26,
+      "m_mh_erank_pct": 23.74,
+      "h_phys_erank_pct": 14.84
+    }
+  }
+}

@@ -397,7 +397,15 @@ if __name__ == "__main__":
     args = ap.parse_args()
 
     tasks_all = list(EXTERNAL_SPECS.keys())
-    algos_all = ["ppo_gae_2m", "simbav2_sac_2m", "pmcc_u_2m"]
+    algos_all = [
+        "ppo_gae_2m",
+        "simbav2_sac_2m",
+        "pmcc_u_2m",
+        "pmcc_c7_icl_2m",
+        "pmcc_c8_scalefree_2m",
+        "pmcc_c10_scalefree_gamma_2m",
+        "pmcc_clean_2m",
+    ]
     gpu_list = [int(x) for x in args.gpus.split(",") if x.strip()]
 
     if args.mode == "worker":

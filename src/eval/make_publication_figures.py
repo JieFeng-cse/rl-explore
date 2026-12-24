@@ -32,12 +32,12 @@ TASK_TITLES = {
 
 def make_fig1_learning_curves(s: Dict[str, Dict[str, dict]]) -> Path:
     algos = [
-        ("ppo_gae", "PPO+GAE (Orthodox)", "#7f7f7f", "--", 1.7),
-        ("simbav2_sac", "SimBaV2-SAC (ICML 2025 1-Step Dist)", "#8c564b", "-.", 1.9),
-        ("pace_pfn", "PACE-PFN (0-Bellman Memory + Tangent)", "#2ca02c", ":", 2.0),
-        ("amhc", "AMHC (8-Trunk Multi-H)", "#1f77b4", "-", 2.2),
-        ("pmcc", "PMCC v1 (3-Module Shared z_t)", "#ff7f0e", "-", 2.2),
-        ("pmcc_u", "PMCC-Unified (3-Module Stat-Split + Epistemic PD)", "#d62728", "-", 2.9),
+        ("ppo_gae", "PPO+GAE (Orthodox)", "#7f7f7f", "--", 1.6),
+        ("simbav2_sac", "SimBaV2-SAC (ICML 2025 1-Step Dist)", "#8c564b", "-.", 1.8),
+        ("pace_pfn", "PACE-PFN (0-Bellman Memory + Tangent)", "#2ca02c", ":", 1.9),
+        ("amhc", "AMHC (8-Trunk Multi-H)", "#1f77b4", "-", 2.0),
+        ("pmcc_u", "PMCC-Unified ({1,5,20,50} + 30k Timer)", "#ff7f0e", "-", 2.3),
+        ("pmcc_clean", "PMCC-Clean (Scale-Free Quartet + Log-Arc, 0-Timer)", "#d62728", "-", 2.9),
     ]
     fig, axes = plt.subplots(2, 4, figsize=(21, 9.5), dpi=180)
     axes_f = axes.ravel()

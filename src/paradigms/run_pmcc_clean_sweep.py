@@ -1,0 +1,471 @@
+"""
+High-Parallelism Multi-GPU Orchestrator for `PMCC-Clean` (`src/paradigms/run_pmcc_clean_sweep.py`).
+
+Utilizes all available `98 GB` Blackwell GPUs (dynamically detecting GPUs with `< 4,096 MiB` external
+memory usage) and packs up to `10` concurrent `B=512` CUDAGraph workers per GPU (`40+` parallel jobs across
+4 GPUs, `40 / 256` CPU cores) so full 4-arm x 5-regime x 2-seed causal isolation sweeps complete in one
+single parallel wave (~10-12 minutes).
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import time
+from typing import Any, Dict, List
+
+import numpy as np
+
+from src.envs.suite import ALL_TASKS, TASK_SPECS
+from src.paradigms.pmcc_clean import PMCCCleanConfig, VALID_CLEAN_ARMS, train_pmcc_clean
+
+SWEEP_5_TASKS = (
+    "dmc_humanoid_walk",
+    "hopper_delayed50",
+    "mw_peg_insert",
+    "humanoid",
+    "halfcheetah_latentphys",
+)
+
+
+def query_available_gpus(min_free_mib: int = 18432) -> List[int]:
+    try:
+        out = subprocess.check_output(
+            ["nvidia-smi", "--query-gpu=index,memory.free", "--format=csv,noheader,nounits"],
+            text=True,
+            timeout=5,
+        )
+        avail = []
+        for line in out.strip().splitlines():
+            parts = [p.strip() for p in line.split(",")]
+            if len(parts) == 2 and int(parts[1]) >= min_free_mib:
+                avail.append(int(parts[0]))
+        return avail if avail else [0]
+    except Exception:
+        return [0]
+
+
+def aggregate_summary(results_dir: Path, arms: List[str], tasks: List[str], seeds: List[int], out_json: Path) -> None:
+    summary: Dict[str, Any] = {"arms": arms, "tasks": tasks, "seeds": seeds, "results": {}}
+    for arm in arms:
+        summary["results"][arm] = {}
+        for task in tasks:
+            iqms, aulcs, succs, walls, alphas, agns, whs = [], [], [], [], [], [], []
+            for s in seeds:
+                fp = results_dir / arm / f"{task}_seed{s}.json"
+                if not fp.exists():
+                    continue
+                d = json.loads(fp.read_text())
+                iqms.append(float(d["final_iqm_return"]))
+                aulcs.append(float(d["aulc_iqm_return"]))
+                walls.append(float(d["wall_time_sec"]))
+                sr = float(d.get("final_success_rate", -1.0))
+                if sr >= 0.0:
+                    succs.append(sr)
+                ex = d.get("extra_metrics", {})
+                if "final_alpha" in ex:
+                    alphas.append(float(ex["final_alpha"]))
+                if "actor_grad_norm" in ex:
+                    agns.append(float(ex["actor_grad_norm"]))
+                if "final_w_horizons" in ex:
+                    whs.append(ex["final_w_horizons"])
+            if iqms:
+                summary["results"][arm][task] = {
+                    "n_seeds": len(iqms),
+                    "final_iqm_mean": round(float(np.mean(iqms)), 2),
+                    "final_iqm_std": round(float(np.std(iqms)), 2),
+                    "aulc_iqm_mean": round(float(np.mean(aulcs)), 2),
+                    "final_success_rate_mean": round(float(np.mean(succs)), 4) if succs else None,
+                    "mean_wall_sec": round(float(np.mean(walls)), 1),
+                    "seed_final_iqms": [round(x, 2) for x in iqms],
+                    "seed_final_succs": [round(x, 4) for x in succs],
+                    "mean_final_alpha": round(float(np.mean(alphas)), 5) if alphas else None,
+                    "mean_actor_grad_norm": round(float(np.mean(agns)), 4) if agns else None,
+                    "w_horizons": whs,
+                }
+    out_json.parent.mkdir(parents=True, exist_ok=True)
+    out_json.write_text(json.dumps(summary, indent=2))
+    print(f"[SUMMARY SAVED] {out_json}", flush=True)
+
+
+def run_worker(args: argparse.Namespace) -> None:
+    benv = None
+    if args.task not in TASK_SPECS:
+        from src.eval.external_robotics_generalization import register_external_runtime_hooks
+        from src.paradigms.run_iclc3_evolution import CPUAsyncBatchEnv
+
+        register_external_runtime_hooks()
+        benv = CPUAsyncBatchEnv(args.task, num_envs=args.num_envs, base_seed=args.seed * 10_000 + 1)
+
+    upd_every = args.iters_override if args.iters_override < 0 else max(args.num_envs, 16)
+    if args.mode == "expand_bigbatch":
+        # Constant-FLOP Mega-Batch Scaling: B=8192 with 1 fused CUDAGraph pass per 128 env steps
+        # (64 samples/env-step for canonical, 128 samples/env-step for Adroit 2M; ~6.5 GB VRAM/worker, 8x fewer launches!)
+        upd_every = 64 if args.task == "adroit_hand_door" else 128
+        iters = 1
+    else:
+        upd_every = max(args.num_envs, 16)
+        iters = max(1, int(round(upd_every * args.utd)))
+    cfg = PMCCCleanConfig(
+        algo_name=args.arm,
+        arm=args.arm,
+        batch_size=args.batch_size,
+        num_envs=args.num_envs,
+        update_every_env_steps=upd_every,
+        iters_per_update=iters,
+        lr=args.lr,
+    )
+    train_pmcc_clean(
+        task_id=args.task,
+        seed=args.seed,
+        cfg=cfg,
+        max_steps_override=args.budget,
+        eval_interval_override=args.eval_interval,
+        save_result=True,
+        results_root=Path(args.results_dir),
+        verbose=True,
+        batch_env=benv,
+    )
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--worker", action="store_true")
+    ap.add_argument(
+        "--mode",
+        type=str,
+        default="clean_ablation",
+        choices=(
+            "clean_ablation",
+            "expand_bigbatch",
+            "long_1m_2m",
+            "canonical_8task",
+            "full_12benchmark",
+            "adroit_2m",
+            "queued_evolve",
+            "evolve_wave2",
+        ),
+    )
+    ap.add_argument("--wait-for-current", action="store_true")
+    ap.add_argument("--wait-for-e1", action="store_true")
+    ap.add_argument("--wait-for-substr", type=str, default=None)
+    ap.add_argument("--arm", type=str, default="c3_clean_3step")
+    ap.add_argument("--task", type=str, default="humanoid")
+    ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--budget", type=int, default=None)
+    ap.add_argument("--eval-interval", type=int, default=None)
+    ap.add_argument("--batch-size", type=int, default=512)
+    ap.add_argument("--lr", type=float, default=3e-4)
+    ap.add_argument("--iters-override", type=int, default=0)
+    ap.add_argument("--num-envs", type=int, default=8)
+    ap.add_argument("--utd", type=float, default=0.125)
+    ap.add_argument("--slots-per-gpu", type=int, default=10)
+    ap.add_argument("--gpus", type=str, default=None)
+    ap.add_argument("--results-dir", type=str, default="results/pmcc_clean_ablation")
+    args = ap.parse_args()
+
+    if args.worker:
+        run_worker(args)
+        return
+
+    if args.wait_for_current:
+        print("[QUEUE] Waiting for current canonical_8task & clean_ablation round to finish before launching Evolution Wave...", flush=True)
+        while True:
+            ps_out = subprocess.check_output(["ps", "-eo", "cmd"], text=True)
+            n_round1 = sum(
+                1
+                for ln in ps_out.splitlines()
+                if ("run_pmcc_clean_sweep --worker" in ln)
+                and (("pmcc_core_canonical_8task" in ln) or ("pmcc_clean_ablation" in ln))
+            )
+            if n_round1 == 0:
+                print("[QUEUE] Round 1 canonical & ablation workers finished! Starting Evolution Wave immediately...", flush=True)
+                break
+            time.sleep(30.0)
+
+    if args.wait_for_e1:
+        print("[QUEUE-E2] Waiting for Evolution Wave E1 (pmcc_evolve_c5_c6) to finish before launching Wave E2...", flush=True)
+        while True:
+            ps_out = subprocess.check_output(["ps", "-eo", "cmd"], text=True)
+            n_e1 = sum(
+                1
+                for ln in ps_out.splitlines()
+                if ("run_pmcc_clean_sweep --worker" in ln) and ("pmcc_evolve_c5_c6" in ln)
+            )
+            if n_e1 == 0:
+                print("[QUEUE-E2] Wave E1 finished! Launching Wave E2 (one-by-one: c7_icl_history -> c8_scalefree_horizon)...", flush=True)
+                break
+            time.sleep(30.0)
+
+    if args.wait_for_substr:
+        print(f"[QUEUE] Waiting for '{args.wait_for_substr}' workers to finish before launching...", flush=True)
+        while True:
+            ps_out = subprocess.check_output(["ps", "-eo", "cmd"], text=True)
+            n_w = sum(
+                1
+                for ln in ps_out.splitlines()
+                if ("run_pmcc_clean_sweep --worker" in ln) and (args.wait_for_substr in ln)
+            )
+            if n_w == 0:
+                print(f"[QUEUE] '{args.wait_for_substr}' workers finished! Launching immediately...", flush=True)
+                break
+            time.sleep(20.0)
+
+    root = Path("/data/jiefeng/agent-exploration/rl")
+    res_dir = root / args.results_dir
+    log_dir = root / "logs" / Path(args.results_dir).name
+    log_dir.mkdir(parents=True, exist_ok=True)
+
+    jobs = []
+    if args.mode == "clean_ablation":
+        arms = list(VALID_CLEAN_ARMS)
+        tasks = list(SWEEP_5_TASKS)
+        seeds = [0, 1]
+        for task in tasks:
+            # Full 500k canonical budget on dmc_humanoid_walk (standing->walking breakout occurs at 300k-500k!);
+            # 150k fast diagnostic gate on the other 4 regimes.
+            bud = 500_000 if task == "dmc_humanoid_walk" else 150_000
+            ev_int = 100_000 if task == "dmc_humanoid_walk" else 50_000
+            for arm in arms:
+                for seed in seeds:
+                    jobs.append((arm, task, seed, bud, ev_int, 8, 0.125, args.batch_size, 1))
+        # Also test AdroitHandDoor (paralyzed Seed 0 across clean arms + Seed 1 on c3_clean_3step) simultaneously!
+        for arm, ad_seeds in (("c2_no_pess", [0]), ("c3_clean_3step", [0, 1]), ("c4_clean_1step", [0])):
+            for s in ad_seeds:
+                jobs.append((arm, "adroit_hand_door", s, 2_000_000, 250_000, 32, 0.25, args.batch_size, 2))
+        tasks = tasks + ["adroit_hand_door"]
+        summary_out = root / "results" / "pmcc_clean_ablation_summary.json"
+    elif args.mode == "expand_bigbatch":
+        arms = list(VALID_CLEAN_ARMS)
+        # 1. Fixed AdroitHandDoor 2M across all 4 arms (Seeds 0, 1) with B=8192 mega-batch + 32-core AsyncVectorEnv
+        for arm in arms:
+            for s in (0, 1):
+                jobs.append((arm, "adroit_hand_door", s, 2_000_000, 250_000, 32, 0.25, args.batch_size, 1))
+        # 2. Remaining 3 canonical tasks (walker2d_posonly, mw_drawer_open, dmc_cartpole_sparse) + 3rd seed (s2)
+        extra_tasks = ["walker2d_posonly", "mw_drawer_open", "dmc_cartpole_sparse"]
+        for task in extra_tasks:
+            for arm in arms:
+                for s in (0, 1):
+                    jobs.append((arm, task, s, 150_000, 50_000, 16, 0.125, args.batch_size, 1))
+        for task in SWEEP_5_TASKS:
+            bud = 500_000 if task == "dmc_humanoid_walk" else 150_000
+            ev_int = 100_000 if task == "dmc_humanoid_walk" else 50_000
+            for arm in arms:
+                jobs.append((arm, task, 2, bud, ev_int, 16, 0.125, args.batch_size, 1))
+        tasks = ["adroit_hand_door"] + extra_tasks + list(SWEEP_5_TASKS)
+        seeds = [0, 1, 2]
+        summary_out = root / "results" / "pmcc_clean_bigbatch_summary.json"
+    elif args.mode == "long_1m_2m":
+        # Long-horizon 1M-step multi-arm comparison + 2M-step ManiSkill3 external robotics (ZERO short 150k runs!)
+        arms = ["c1_stripped", "c2_no_pess", "c4_clean_1step"]
+        long_tasks_1m = ["hopper_delayed50", "mw_peg_insert", "halfcheetah_latentphys", "humanoid"]
+        for task in long_tasks_1m:
+            for arm in arms:
+                for s in (0, 1):
+                    jobs.append((arm, task, s, 1_000_000, 200_000, 16, 0.125, args.batch_size, 1))
+        for ms_task in ("ms3_pick_cube", "ms3_stack_cube", "ms3_peg_insert_side"):
+            for s in (0, 1):
+                jobs.append(("c1_stripped", ms_task, s, 2_000_000, 250_000, 32, 0.125, args.batch_size, 2))
+        tasks = long_tasks_1m + ["ms3_pick_cube", "ms3_stack_cube", "ms3_peg_insert_side"]
+        seeds = [0, 1]
+        summary_out = root / "results" / "pmcc_clean_long_1m_2m_summary.json"
+    elif args.mode == "adroit_2m":
+        arms = [args.arm]
+        tasks = ["adroit_hand_door"]
+        seeds = [0, 1]
+        for seed in seeds:
+            jobs.append((args.arm, "adroit_hand_door", seed, 2_000_000, 250_000, 32, 0.25, args.batch_size, 2))
+        summary_out = root / "results" / f"pmcc_clean_adroit_2m_{args.arm}_summary.json"
+    elif args.mode == "queued_evolve":
+        # Evolution Wave E1: Full-budget head-to-head of `c5_core_plus` (PMCC-Core+) and `c6_general` (Timer-Free General)
+        # Priority-ordered: decisive full-budget canonical benchmarks first, then full 8-task + 2M external robotics!
+        arms = ["c5_core_plus", "c6_general"]
+        seeds = [0, 1, 2]
+        tier1_tasks = [
+            "halfcheetah_latentphys",
+            "dmc_humanoid_walk",
+            "mw_peg_insert",
+            "hopper_delayed50",
+            "humanoid",
+        ]
+        tier2_tasks = [
+            "walker2d_posonly",
+            "dmc_cartpole_sparse",
+            "mw_drawer_open",
+        ]
+        for task in tier1_tasks + tier2_tasks:
+            spec = TASK_SPECS[task]
+            for seed in seeds:
+                for arm in arms:
+                    jobs.append((arm, task, seed, int(spec.budget_steps), int(spec.eval_interval), 8, 0.125, args.batch_size, 1))
+        ext_tasks = ["adroit_hand_door", "ms3_pick_cube", "ms3_stack_cube", "ms3_peg_insert_side"]
+        for ext_t in ext_tasks:
+            utd_e = 0.25 if ext_t == "adroit_hand_door" else 0.125
+            for s in (0, 1):
+                for arm in ("c6_general", "c5_core_plus"):
+                    jobs.append((arm, ext_t, s, 2_000_000, 250_000, 32, utd_e, args.batch_size, 2))
+        tasks = tier1_tasks + tier2_tasks + ext_tasks
+        summary_out = root / "results" / "pmcc_evolve_c5_c6_summary.json"
+    elif args.mode == "evolve_wave2":
+        # Evolution Wave E2 (Strictly One-By-One Causal Progression):
+        #   Stage 1: `c7_icl_history` (End-to-End ICL Causal History, no h_hist.detach(), delayed-queue u_0.detach() Sys-ID)
+        #   Stage 2: `c8_scalefree_horizon` (Scale-Free Unbounded `{1, LogUniform(2, L_i), Episode-End}` Horizon Basis)
+        arms = ["c7_icl_history", "c8_scalefree_horizon"]
+        seeds = [0, 1, 2]
+        ordered_canonical = [
+            "halfcheetah_latentphys",
+            "dmc_humanoid_walk",
+            "mw_peg_insert",
+            "hopper_delayed50",
+            "humanoid",
+            "walker2d_posonly",
+            "dmc_cartpole_sparse",
+            "mw_drawer_open",
+        ]
+        # Enqueue ALL `c7_icl_history` canonical benchmarks FIRST, then ALL `c8_scalefree_horizon` canonical benchmarks!
+        for arm in arms:
+            for task in ordered_canonical:
+                spec = TASK_SPECS[task]
+                for seed in seeds:
+                    jobs.append((arm, task, seed, int(spec.budget_steps), int(spec.eval_interval), 8, 0.125, args.batch_size, 1))
+        ext_tasks = ["adroit_hand_door", "ms3_pick_cube", "ms3_stack_cube", "ms3_peg_insert_side"]
+        for arm in ("c8_scalefree_horizon", "c7_icl_history"):
+            for ext_t in ext_tasks:
+                utd_e = 0.25 if ext_t == "adroit_hand_door" else 0.125
+                for s in (0, 1):
+                    jobs.append((arm, ext_t, s, 2_000_000, 250_000, 32, utd_e, args.batch_size, 2))
+        tasks = ordered_canonical + ext_tasks
+        summary_out = root / "results" / "pmcc_evolve_c7_c8_summary.json"
+    elif args.mode == "full_12benchmark":
+        arms = [args.arm]
+        seeds = [0, 1, 2]
+        canonical_tasks = list(ALL_TASKS)
+        for task in canonical_tasks:
+            spec = TASK_SPECS[task]
+            for seed in seeds:
+                jobs.append((args.arm, task, seed, int(spec.budget_steps), int(spec.eval_interval), 8, 0.125, args.batch_size, 1))
+        ext_tasks = ["adroit_hand_door", "ms3_pick_cube", "ms3_stack_cube", "ms3_peg_insert_side"]
+        for ext_t in ext_tasks:
+            utd_e = 0.25 if ext_t == "adroit_hand_door" else 0.125
+            for s in (0, 1):
+                jobs.append((args.arm, ext_t, s, 2_000_000, 250_000, 32, utd_e, args.batch_size, 2))
+        tasks = canonical_tasks + ext_tasks
+        summary_out = root / "results" / f"pmcc_clean_full_12benchmark_{args.arm}_summary.json"
+    else:
+        arms = [args.arm]
+        tasks = list(ALL_TASKS)
+        seeds = [0, 1, 2]
+        for task in tasks:
+            spec = TASK_SPECS[task]
+            for seed in seeds:
+                jobs.append((args.arm, task, seed, int(spec.budget_steps), int(spec.eval_interval), 8, 0.125, args.batch_size, 1))
+        summary_out = root / "results" / f"pmcc_clean_canonical_8task_{args.arm}_summary.json"
+
+    fixed_gpus = [int(x.strip()) for x in args.gpus.split(",") if x.strip()] if args.gpus else None
+    initial_gpus = fixed_gpus if fixed_gpus is not None else query_available_gpus()
+    active_By_gpu: Dict[int, List[Any]] = {g: [] for g in range(8)}
+    pending = []
+    for jb in jobs:
+        arm, task, seed, bud, ev_int, n_env, utd, bsz, cost = jb
+        out_fp = res_dir / arm / f"{task}_seed{seed}.json"
+        if out_fp.exists():
+            print(f"[SKIP DONE] {arm} | {task} | s{seed}", flush=True)
+        else:
+            pending.append(jb)
+
+    total = len(pending)
+    done = 0
+    t_start = time.perf_counter()
+    print(f"Launching {total} PMCC-Clean jobs across available GPUs {initial_gpus} (slots/gpu={args.slots_per_gpu})...", flush=True)
+
+    saved_canonical_mid = False
+    while pending or any(active_By_gpu.values()):
+        avail_gpus = fixed_gpus if fixed_gpus is not None else sorted(set(initial_gpus) | set(query_available_gpus()))
+        for g, plist in list(active_By_gpu.items()):
+            still = []
+            for p, lf, jb, t0 in plist:
+                rc = p.poll()
+                if rc is None:
+                    still.append((p, lf, jb, t0))
+                else:
+                    lf.close()
+                    done += 1
+                    st = "OK" if rc == 0 else f"ERR({rc})"
+                    print(f"[{st} {done}/{total}] GPU={g} {jb[0]} | {jb[1]} | s{jb[2]} ({time.perf_counter()-t0:.1f}s)", flush=True)
+            active_By_gpu[g] = still
+
+        if args.mode == "full_12benchmark" and (not saved_canonical_mid):
+            canon_done = all((res_dir / args.arm / f"{ct}_seed{cs}.json").exists() for ct in ALL_TASKS for cs in (0, 1, 2))
+            if canon_done:
+                aggregate_summary(
+                    res_dir,
+                    [args.arm],
+                    list(ALL_TASKS),
+                    [0, 1, 2],
+                    root / "results" / f"pmcc_clean_canonical_8task_{args.arm}_summary.json",
+                )
+                saved_canonical_mid = True
+
+        launched_any = True
+        while pending and launched_any:
+            launched_any = False
+            best_g, best_load = None, 999999
+            next_cost = pending[0][8]
+            for g in avail_gpus:
+                used = sum(x[2][8] for x in active_By_gpu[g])
+                if used + next_cost <= args.slots_per_gpu and used < best_load:
+                    best_load = used
+                    best_g = g
+            if best_g is not None:
+                jb = pending.pop(0)
+                arm, task, seed, bud, ev_int, n_env, utd, bsz, cost = jb
+                log_path = log_dir / f"{arm}__{task}__s{seed}.log"
+                lf = open(log_path, "w")
+                env = os.environ.copy()
+                env["CUDA_VISIBLE_DEVICES"] = str(best_g)
+                env["PYTHONPATH"] = str(root)
+                cmd = [
+                    sys.executable,
+                    "-m",
+                    "src.paradigms.run_pmcc_clean_sweep",
+                    "--worker",
+                    "--mode",
+                    args.mode,
+                    "--arm",
+                    arm,
+                    "--task",
+                    task,
+                    "--seed",
+                    str(seed),
+                    "--budget",
+                    str(bud),
+                    "--eval-interval",
+                    str(ev_int),
+                    "--num-envs",
+                    str(n_env),
+                    "--utd",
+                    str(utd),
+                    "--batch-size",
+                    str(bsz),
+                    "--lr",
+                    str(args.lr),
+                    "--results-dir",
+                    str(res_dir),
+                ]
+                proc = subprocess.Popen(cmd, cwd=str(root), env=env, stdout=lf, stderr=subprocess.STDOUT)
+                active_By_gpu[best_g].append((proc, lf, jb, time.perf_counter()))
+                print(f"[LAUNCH] GPU={best_g} {arm} | {task} | s{seed} (budget={bud}, B={bsz})", flush=True)
+                launched_any = True
+
+        if pending or any(active_By_gpu.values()):
+            time.sleep(2.0)
+
+    aggregate_summary(res_dir, arms, tasks, seeds, summary_out)
+    print(f"All {total} jobs completed in {(time.perf_counter()-t_start)/60.0:.2f} min.", flush=True)
+
+
+if __name__ == "__main__":
+    main()

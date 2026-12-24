@@ -1,0 +1,18 @@
+{
+  "algos": [
+    "iclc3_v2_150k"
+  ],
+  "tasks": [
+    "mw_peg_insert",
+    "humanoid",
+    "hopper_delayed50",
+    "halfcheetah_latentphys"
+  ],
+  "seeds": [
+    0,
+    1
+  ],
+  "results": {
+    "iclc3_v2_150k": {}
+  }
+}

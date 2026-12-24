@@ -1,0 +1,307 @@
+{
+  "algos": [
+    "ppo_gae_2m",
+    "simbav2_sac_2m",
+    "pmcc_u_2m",
+    "iclc3_v2_2m"
+  ],
+  "tasks": [
+    "ms3_pick_cube",
+    "ms3_stack_cube",
+    "ms3_peg_insert_side",
+    "adroit_hand_door"
+  ],
+  "seeds": [
+    0,
+    1
+  ],
+  "results": {
+    "ppo_gae_2m": {
+      "ms3_pick_cube": {
+        "n_seeds": 2,
+        "final_iqm_mean": 15.17,
+        "final_iqm_std": 7.34,
+        "aulc_mean": 10.09,
+        "final_success_rate_mean": 0.0,
+        "peak_success_rate_mean": 0.0,
+        "seed_final_iqms": [
+          22.51,
+          7.84
+        ],
+        "seed_final_succs": [
+          0.0,
+          0.0
+        ],
+        "w_horizons": [
+          null,
+          null
+        ]
+      },
+      "ms3_stack_cube": {
+        "n_seeds": 2,
+        "final_iqm_mean": 16.26,
+        "final_iqm_std": 6.42,
+        "aulc_mean": 9.93,
+        "final_success_rate_mean": 0.0,
+        "peak_success_rate_mean": 0.0,
+        "seed_final_iqms": [
+          9.84,
+          22.68
+        ],
+        "seed_final_succs": [
+          0.0,
+          0.0
+        ],
+        "w_horizons": [
+          null,
+          null
+        ]
+      },
+      "ms3_peg_insert_side": {
+        "n_seeds": 2,
+        "final_iqm_mean": 8.18,
+        "final_iqm_std": 0.02,
+        "aulc_mean": 7.57,
+        "final_success_rate_mean": 0.0,
+        "peak_success_rate_mean": 0.0,
+        "seed_final_iqms": [
+          8.2,
+          8.16
+        ],
+        "seed_final_succs": [
+          0.0,
+          0.0
+        ],
+        "w_horizons": [
+          null,
+          null
+        ]
+      },
+      "adroit_hand_door": {
+        "n_seeds": 2,
+        "final_iqm_mean": 2666.6,
+        "final_iqm_std": 19.75,
+        "aulc_mean": 851.55,
+        "final_success_rate_mean": 0.9688,
+        "peak_success_rate_mean": 0.9688,
+        "seed_final_iqms": [
+          2686.35,
+          2646.86
+        ],
+        "seed_final_succs": [
+          0.9375,
+          1.0
+        ],
+        "w_horizons": [
+          null,
+          null
+        ]
+      }
+    },
+    "simbav2_sac_2m": {
+      "ms3_pick_cube": {
+        "n_seeds": 2,
+        "final_iqm_mean": 27.01,
+        "final_iqm_std": 1.76,
+        "aulc_mean": 22.83,
+        "final_success_rate_mean": 0.3438,
+        "peak_success_rate_mean": 0.3438,
+        "seed_final_iqms": [
+          25.24,
+          28.77
+        ],
+        "seed_final_succs": [
+          0.25,
+          0.4375
+        ],
+        "w_horizons": [
+          null,
+          null
+        ]
+      },
+      "ms3_stack_cube": {
+        "n_seeds": 2,
+        "final_iqm_mean": 26.98,
+        "final_iqm_std": 0.08,
+        "aulc_mean": 23.95,
+        "final_success_rate_mean": 0.0,
+        "peak_success_rate_mean": 0.0,
+        "seed_final_iqms": [
+          27.06,
+          26.9
+        ],
+        "seed_final_succs": [
+          0.0,
+          0.0
+        ],
+        "w_horizons": [
+          null,
+          null
+        ]
+      },
+      "ms3_peg_insert_side": {
+        "n_seeds": 2,
+        "final_iqm_mean": 19.84,
+        "final_iqm_std": 12.05,
+        "aulc_mean": 8.54,
+        "final_success_rate_mean": 0.0,
+        "peak_success_rate_mean": 0.0,
+        "seed_final_iqms": [
+          31.89,
+          7.79
+        ],
+        "seed_final_succs": [
+          0.0,
+          0.0
+        ],
+        "w_horizons": [
+          null,
+          null
+        ]
+      },
+      "adroit_hand_door": {
+        "n_seeds": 2,
+        "final_iqm_mean": 1475.98,
+        "final_iqm_std": 1536.43,
+        "aulc_mean": 1782.41,
+        "final_success_rate_mean": 0.4688,
+        "peak_success_rate_mean": 0.9688,
+        "seed_final_iqms": [
+          -60.44,
+          3012.41
+        ],
+        "seed_final_succs": [
+          0.0,
+          0.9375
+        ],
+        "w_horizons": [
+          null,
+          null
+        ]
+      }
+    },
+    "pmcc_u_2m": {
+      "ms3_pick_cube": {
+        "n_seeds": 2,
+        "final_iqm_mean": 37.68,
+        "final_iqm_std": 0.96,
+        "aulc_mean": 32.71,
+        "final_success_rate_mean": 0.875,
+        "peak_success_rate_mean": 0.9688,
+        "seed_final_iqms": [
+          38.64,
+          36.72
+        ],
+        "seed_final_succs": [
+          0.8125,
+          0.9375
+        ],
+        "w_horizons": [
+          [
+            0.7365,
+            0.1381,
+            0.0746,
+            0.0508
+          ],
+          [
+            0.7465,
+            0.1303,
+            0.0722,
+            0.051
+          ]
+        ]
+      },
+      "ms3_stack_cube": {
+        "n_seeds": 2,
+        "final_iqm_mean": 38.6,
+        "final_iqm_std": 3.24,
+        "aulc_mean": 26.92,
+        "final_success_rate_mean": 0.5312,
+        "peak_success_rate_mean": 0.5312,
+        "seed_final_iqms": [
+          41.83,
+          35.36
+        ],
+        "seed_final_succs": [
+          0.9375,
+          0.125
+        ],
+        "w_horizons": [
+          [
+            0.6755,
+            0.1679,
+            0.0921,
+            0.0644
+          ],
+          [
+            0.6736,
+            0.1567,
+            0.095,
+            0.0747
+          ]
+        ]
+      },
+      "ms3_peg_insert_side": {
+        "n_seeds": 2,
+        "final_iqm_mean": 34.9,
+        "final_iqm_std": 9.74,
+        "aulc_mean": 27.2,
+        "final_success_rate_mean": 0.0,
+        "peak_success_rate_mean": 0.0,
+        "seed_final_iqms": [
+          44.64,
+          25.16
+        ],
+        "seed_final_succs": [
+          0.0,
+          0.0
+        ],
+        "w_horizons": [
+          [
+            0.7201,
+            0.1471,
+            0.0768,
+            0.056
+          ],
+          [
+            0.7204,
+            0.1423,
+            0.0795,
+            0.0578
+          ]
+        ]
+      },
+      "adroit_hand_door": {
+        "n_seeds": 2,
+        "final_iqm_mean": 1556.27,
+        "final_iqm_std": 1612.79,
+        "aulc_mean": 724.85,
+        "final_success_rate_mean": 0.5,
+        "peak_success_rate_mean": 0.5312,
+        "seed_final_iqms": [
+          -56.51,
+          3169.06
+        ],
+        "seed_final_succs": [
+          0.0,
+          1.0
+        ],
+        "w_horizons": [
+          [
+            0.7685,
+            0.147,
+            0.0565,
+            0.0281
+          ],
+          [
+            0.7092,
+            0.1529,
+            0.0853,
+            0.0526
+          ]
+        ]
+      }
+    },
+    "iclc3_v2_2m": {}
+  }
+}

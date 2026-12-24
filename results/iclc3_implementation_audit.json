@@ -1,0 +1,251 @@
+{
+  "max_parity_err": 1.210719347000122e-08,
+  "pose_leak": 0.0,
+  "val_leak": 0.0,
+  "arms": {
+    "iclc3_notimer_local": {
+      "arm": "iclc3_notimer_local",
+      "nan_count": 0,
+      "steps_per_sec": 128.2,
+      "final_ret_scale": 5.7306,
+      "final_loc_scale": 2.9478,
+      "final_lam_phys": 0.1567,
+      "final_w_horizons": [
+        0.5366,
+        0.3438,
+        0.0628,
+        0.0568
+      ],
+      "final_b1_sq": 0.0279,
+      "final_alpha": 0.01492,
+      "final_log_std": -0.3469,
+      "critic_grad_norm": 1.3155,
+      "encoder_grad_norm": 1.4228,
+      "actor_grad_norm": 0.1363,
+      "priority_ring_size": 216,
+      "mem_size": 0,
+      "multi_horizon_probe": {
+        "n_probe_states": 272,
+        "per_horizon": {
+          "H=1": {
+            "pearson_r": -0.0909,
+            "raw_r2": -125507.621,
+            "true_mean": -0.3,
+            "pred_mean": 1.11
+          },
+          "H=5": {
+            "pearson_r": -0.2401,
+            "raw_r2": -147038.7715,
+            "true_mean": -1.5,
+            "pred_mean": 5.49
+          },
+          "H=20": {
+            "pearson_r": -0.2926,
+            "raw_r2": -179451.3957,
+            "true_mean": -5.99,
+            "pred_mean": 20.86
+          },
+          "H=50": {
+            "pearson_r": 0.4373,
+            "raw_r2": -30322.239,
+            "true_mean": -14.21,
+            "pred_mean": 61.34
+          },
+          "H=100": {
+            "pearson_r": 0.5324,
+            "raw_r2": -5318.1232,
+            "true_mean": -23.26,
+            "pred_mean": 117.72
+          }
+        },
+        "pred_scale_ratio_H100_over_H1": 105.74,
+        "c_sys_erank_pct": 30.51,
+        "m_mh_erank_pct": 12.91,
+        "h_phys_erank_pct": 10.12
+      }
+    },
+    "iclc3_ctx_mem_attn": {
+      "arm": "iclc3_ctx_mem_attn",
+      "nan_count": 0,
+      "steps_per_sec": 72.9,
+      "final_ret_scale": 6.4016,
+      "final_loc_scale": 3.1605,
+      "final_lam_phys": 0.3968,
+      "final_w_horizons": [
+        0.5373,
+        0.3438,
+        0.0728,
+        0.046
+      ],
+      "final_b1_sq": 0.0031,
+      "final_alpha": 0.01485,
+      "final_log_std": -0.2048,
+      "critic_grad_norm": 1.358,
+      "encoder_grad_norm": 1.387,
+      "actor_grad_norm": 0.2058,
+      "priority_ring_size": 156,
+      "mem_size": 192,
+      "multi_horizon_probe": {
+        "n_probe_states": 272,
+        "per_horizon": {
+          "H=1": {
+            "pearson_r": -0.402,
+            "raw_r2": -878.4264,
+            "true_mean": -0.28,
+            "pred_mean": -0.16
+          },
+          "H=5": {
+            "pearson_r": -0.2745,
+            "raw_r2": -2434.204,
+            "true_mean": -1.38,
+            "pred_mean": -0.07
+          },
+          "H=20": {
+            "pearson_r": -0.2172,
+            "raw_r2": -2575.6028,
+            "true_mean": -5.49,
+            "pred_mean": -3.32
+          },
+          "H=50": {
+            "pearson_r": -0.2271,
+            "raw_r2": -472.1584,
+            "true_mean": -12.95,
+            "pred_mean": -7.57
+          },
+          "H=100": {
+            "pearson_r": -0.2907,
+            "raw_r2": -114.3365,
+            "true_mean": -21.13,
+            "pred_mean": -16.47
+          }
+        },
+        "pred_scale_ratio_H100_over_H1": 101.264,
+        "c_sys_erank_pct": 52.21,
+        "m_mh_erank_pct": 24.82,
+        "h_phys_erank_pct": 13.27
+      }
+    },
+    "iclc3_chunk_only": {
+      "arm": "iclc3_chunk_only",
+      "nan_count": 0,
+      "steps_per_sec": 115.7,
+      "final_ret_scale": 6.2389,
+      "final_loc_scale": 2.7491,
+      "final_lam_phys": 0.1596,
+      "final_w_horizons": [
+        0.5398,
+        0.3445,
+        0.0609,
+        0.0547
+      ],
+      "final_b1_sq": 0.0246,
+      "final_alpha": 0.01503,
+      "final_log_std": -0.28,
+      "critic_grad_norm": 1.4372,
+      "encoder_grad_norm": 1.3758,
+      "actor_grad_norm": 0.207,
+      "priority_ring_size": 212,
+      "mem_size": 0,
+      "multi_horizon_probe": {
+        "n_probe_states": 272,
+        "per_horizon": {
+          "H=1": {
+            "pearson_r": 0.3907,
+            "raw_r2": -193838.5926,
+            "true_mean": -0.3,
+            "pred_mean": 1.32
+          },
+          "H=5": {
+            "pearson_r": 0.261,
+            "raw_r2": -264793.3941,
+            "true_mean": -1.48,
+            "pred_mean": 6.54
+          },
+          "H=20": {
+            "pearson_r": -0.0136,
+            "raw_r2": -327682.6125,
+            "true_mean": -5.92,
+            "pred_mean": 25.19
+          },
+          "H=50": {
+            "pearson_r": 0.4453,
+            "raw_r2": -38168.1721,
+            "true_mean": -14.03,
+            "pred_mean": 71.98
+          },
+          "H=100": {
+            "pearson_r": 0.5203,
+            "raw_r2": -6953.2914,
+            "true_mean": -22.96,
+            "pred_mean": 137.14
+          }
+        },
+        "pred_scale_ratio_H100_over_H1": 104.259,
+        "c_sys_erank_pct": 33.3,
+        "m_mh_erank_pct": 12.42,
+        "h_phys_erank_pct": 10.09
+      }
+    },
+    "iclc3_full": {
+      "arm": "iclc3_full",
+      "nan_count": 0,
+      "steps_per_sec": 66.9,
+      "final_ret_scale": 5.4554,
+      "final_loc_scale": 3.1227,
+      "final_lam_phys": 0.3591,
+      "final_w_horizons": [
+        0.5317,
+        0.3551,
+        0.0656,
+        0.0476
+      ],
+      "final_b1_sq": 0.0,
+      "final_alpha": 0.01485,
+      "final_log_std": -0.3982,
+      "critic_grad_norm": 1.1097,
+      "encoder_grad_norm": 1.3171,
+      "actor_grad_norm": 0.0533,
+      "priority_ring_size": 116,
+      "mem_size": 192,
+      "multi_horizon_probe": {
+        "n_probe_states": 272,
+        "per_horizon": {
+          "H=1": {
+            "pearson_r": -0.4692,
+            "raw_r2": -610.5638,
+            "true_mean": -0.27,
+            "pred_mean": -0.07
+          },
+          "H=5": {
+            "pearson_r": -0.4195,
+            "raw_r2": -1952.237,
+            "true_mean": -1.32,
+            "pred_mean": 0.23
+          },
+          "H=20": {
+            "pearson_r": -0.3452,
+            "raw_r2": -3433.4503,
+            "true_mean": -5.23,
+            "pred_mean": -1.85
+          },
+          "H=50": {
+            "pearson_r": -0.5652,
+            "raw_r2": -721.6725,
+            "true_mean": -12.3,
+            "pred_mean": -3.87
+          },
+          "H=100": {
+            "pearson_r": -0.6232,
+            "raw_r2": -190.6349,
+            "true_mean": -20.05,
+            "pred_mean": -6.7
+          }
+        },
+        "pred_scale_ratio_H100_over_H1": 99.561,
+        "c_sys_erank_pct": 51.63,
+        "m_mh_erank_pct": 29.0,
+        "h_phys_erank_pct": 15.83
+      }
+    }
+  }
+}

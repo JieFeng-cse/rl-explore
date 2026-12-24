@@ -1,0 +1,1719 @@
+"""
+PMCC-Clean (`src/paradigms/pmcc_clean.py`):
+Simplest Systematic Distillation of `PMCC-Unified` & 4-Arm Causal Isolation Suite.
+
+Strips all 6 redundant auxiliary modules from `PMCC-Unified` (`255`-bin `v_rate + FiLM`,
+`65`-bin `inv_net`, `sys_accel_head`, `off_diag_corr_loss`, `sens_net`, and `Sys2` memory
+deliberation — reducing `1,597` lines to a clean 3-module core) and isolates why `PMCC-Unified`
+froze on `dmc_humanoid_walk` (`[3.0, 2.2, 368.8]`) and `adroit_hand_door` (`[-56.5, 3169.1]`):
+
+  - `c1_stripped`    : Pure stripped `PMCC-Unified` (drops the 6 auxiliary modules; keeps `PMCC-Unified`'s
+                       `-0.15 * disagree` pessimism, `log_std_max=0.65`, `age/30k` timer, global `P95-P05`, 3-step MVE).
+  - `c2_no_pess`     : `c1_stripped` WITHOUT double-counted `-0.15 * disagree` offline pessimism and `log_std_max=0.65`
+                       clamp (relies purely on parameter-free inverse-variance `lambda_phys = sig_Q^2 / (sig_Q^2 + sig_P^2)`).
+  - `c3_clean_3step` : Full `PMCC-Clean` — `c2_no_pess` replacing `age/30k` + global `P95-P05` with parameter-free
+                       Excess-NLL trace cutting (`Y_n < Y_1`) and per-state local critic scale
+                       `sigma_loc(s) = sqrt(Var_Z(s,a) + (2 * sigma_MAD(J))^2)` + `alpha`-matched breakthrough likelihood.
+  - `c4_clean_1step` : Minimal `1`-Step `PMCC-Clean` — drops `kin_decoder` and `3`-step `actor_ema` queue unroll
+                       (`Q_phys = r_0 + gamma * c_0 * V(z_1)`), testing whether `1`-step latent physics suffices.
+"""
+from __future__ import annotations
+
+import argparse
+import copy
+from dataclasses import asdict, dataclass
+import math
+import os
+from pathlib import Path
+import time
+from typing import Any, Dict, List, Optional, Tuple
+
+os.environ.setdefault("MUJOCO_GL", "egl")
+
+import numpy as np
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+
+from src.common.building_blocks import RunningMeanStd, SimBaTrunk, set_global_seed
+from src.envs import suite
+from src.envs.suite import TASK_SPECS
+from src.eval.protocol import RESULTS_ROOT, EvalActor, evaluate_policy, save_run_result
+from src.paradigms.amhc_control import (
+    AMHCTrajectoryBuffer,
+    BatchedEnsembleLinear,
+    BatchedEnsembleSimBaBlock,
+    EnsembleLayerNorm,
+    ExactSymExpCategorical,
+    LocallyLinearSimBaActor,
+    ZeroCenteredRMS,
+    _grad_norm_tensor,
+    scale_grad,
+    sphere_norm_fixed,
+)
+
+VALID_CLEAN_ARMS = (
+    "c1_stripped",
+    "c2_no_pess",
+    "c3_clean_3step",
+    "c4_clean_1step",
+    "c5_core_plus",
+    "c6_general",
+    "c7_icl_history",
+    "c8_scalefree_horizon",
+    "c9_scalefree_unified",
+    "c10_scalefree_gamma",
+    "c11_scalefree_quartet",
+)
+
+
+def off_diag_corr_loss(z: torch.Tensor, eps: float = 1e-5) -> torch.Tensor:
+    if z.shape[0] < 8:
+        return torch.zeros((), dtype=z.dtype, device=z.device)
+    z_c = z - z.mean(dim=0, keepdim=True)
+    z_n = z_c / torch.sqrt(z_c.var(dim=0, unbiased=False, keepdim=True) + eps)
+    corr = (z_n.t() @ z_n) / float(z.shape[0])
+    d = corr.shape[0]
+    off_sq = corr.pow(2).sum() - torch.diagonal(corr).pow(2).sum()
+    return off_sq / float(max(d, 1))
+
+# Exact Gaussian MAD-to-sigma mathematical constant `1 / Phi^{-1}(0.75)`
+NORMAL_MAD_TO_STD: float = 1.482602218505602
+
+
+@dataclass
+class PMCCCleanConfig:
+    algo_name: str = "pmcc_clean"
+    arm: str = "c3_clean_3step"
+    history_len: int = 8
+
+    sys_dim: int = 32
+    mh_dim: int = 64
+    hist_hidden_dim: int = 160
+    enc_hidden_dim: int = 256
+    dyn_hidden_dim: int = 256
+    control_hidden_dim: int = 384
+    num_blocks: int = 2
+    ensemble_size: int = 2
+
+    gamma: float = 0.99
+    num_bins: int = 101
+    vmin_symlog: float = -10.0
+    vmax_symlog: float = 10.0
+    atom_scale: float = 1.0
+    target_smooth_eps: float = 0.04
+
+    lr: float = 3e-4
+    enc_lr_scale: float = 0.6
+    tau: float = 0.005
+    actor_ema_tau: float = 0.004
+    max_grad_norm: float = 10.0
+    batch_size: int = 512
+    num_envs: int = 8
+    update_every_env_steps: int = 16
+    iters_per_update: int = 2
+    warmup_steps: int = 4_000
+    recent_window_per_env: int = 3_000
+    recent_batch_frac: float = 0.60
+    use_cuda_graph: bool = True
+
+    ar1_rho_min: float = 0.25
+    ar1_rho_max: float = 0.90
+    min_expl_std: float = 0.06
+    init_alpha: float = 0.015
+    alpha_min: float = 1e-4
+    alpha_max: float = 0.25
+    entropy_base_per_dim: float = -0.56
+    entropy_logdim_slope: float = -0.06
+    entropy_min_per_dim: float = -0.70
+    log_std_min: float = -5.0
+    obs_clip: float = 10.0
+    delta_clip: float = 5.0
+    eval_episodes: int = 16
+
+    @property
+    def no_pess(self) -> bool:
+        return self.arm in ("c2_no_pess", "c3_clean_3step", "c4_clean_1step")
+
+    @property
+    def clean_credit_and_scale(self) -> bool:
+        return self.arm in ("c3_clean_3step", "c4_clean_1step")
+
+    @property
+    def use_sys_id(self) -> bool:
+        return self.arm in (
+            "c5_core_plus",
+            "c6_general",
+            "c7_icl_history",
+            "c8_scalefree_horizon",
+            "c9_scalefree_unified",
+            "c10_scalefree_gamma",
+            "c11_scalefree_quartet",
+        )
+
+    @property
+    def use_alpha_jump(self) -> bool:
+        return self.arm in (
+            "c3_clean_3step",
+            "c4_clean_1step",
+            "c5_core_plus",
+            "c6_general",
+            "c7_icl_history",
+            "c8_scalefree_horizon",
+            "c9_scalefree_unified",
+            "c10_scalefree_gamma",
+            "c11_scalefree_quartet",
+        )
+
+    @property
+    def use_timerfree_general(self) -> bool:
+        return self.arm in (
+            "c6_general",
+            "c7_icl_history",
+            "c8_scalefree_horizon",
+            "c9_scalefree_unified",
+            "c10_scalefree_gamma",
+            "c11_scalefree_quartet",
+        )
+
+    @property
+    def use_icl_end2end_history(self) -> bool:
+        return self.arm in (
+            "c7_icl_history",
+            "c8_scalefree_horizon",
+            "c9_scalefree_unified",
+            "c10_scalefree_gamma",
+            "c11_scalefree_quartet",
+        )
+
+    @property
+    def use_scalefree_horizon(self) -> bool:
+        return self.arm in (
+            "c8_scalefree_horizon",
+            "c9_scalefree_unified",
+            "c10_scalefree_gamma",
+            "c11_scalefree_quartet",
+        )
+
+    @property
+    def use_unified_arc_trust(self) -> bool:
+        return self.arm == "c9_scalefree_unified"
+
+    @property
+    def use_gamma_horizon_arc(self) -> bool:
+        return self.arm in ("c10_scalefree_gamma", "c11_scalefree_quartet")
+
+    @property
+    def use_scalefree_quartet(self) -> bool:
+        return self.arm == "c11_scalefree_quartet"
+
+    @property
+    def track_pol_arc(self) -> bool:
+        return self.arm in ("c9_scalefree_unified", "c10_scalefree_gamma", "c11_scalefree_quartet")
+
+    @property
+    def phys_horizon(self) -> int:
+        return 1 if self.arm == "c4_clean_1step" else 3
+
+    @property
+    def log_std_max(self) -> float:
+        return 1.5 if (self.no_pess or self.use_alpha_jump) else 0.65
+
+
+# =============================================================================
+# Module 1: Clean Stationary-Split Causal World Model (`96D = [32D c_sys, 64D z_mh]`)
+# =============================================================================
+
+
+class CleanStationarySplitEncoder(nn.Module):
+    """
+    Pure Module 1 of `PMCC-Unified` stripped of `v_rate 255-bin + FiLM`, `65-bin inv_net`,
+    `sys_accel_head`, and `off_diag_corr_loss`:
+      - `c_sys in sqrt(32) S^{31}`: 7-step `(norm_delta_o, act)` `CausalConv1d` (`0` static pose `o_t`, `0` TD drift).
+      - `z_mh in sqrt(64) S^{63}`: fuses `[u_t, sg(h_hist)]` and runs ensemble latent physics `step_physics(z, a)`.
+      - `v_ctrl(z.detach())`: twin `101`-bin value readout for MVE bootstrapping (`0` representation value drift).
+      - `kin_decoder`: included only when `phys_horizon == 3` (`c4_clean_1step` drops `kin_decoder` completely!).
+    """
+
+    def __init__(
+        self,
+        obs_dim: int,
+        act_dim: int,
+        pd_dim: int,
+        phys_horizon: int = 3,
+        use_sys_id: bool = False,
+        icl_end2end_history: bool = False,
+        sys_dim: int = 32,
+        mh_dim: int = 64,
+        hist_hidden: int = 160,
+        enc_hidden: int = 256,
+        dyn_hidden: int = 256,
+        ensemble_size: int = 2,
+        num_blocks: int = 2,
+        num_bins: int = 101,
+    ):
+        super().__init__()
+        self.obs_dim = int(obs_dim)
+        self.act_dim = int(act_dim)
+        self.pd_dim = int(pd_dim)
+        self.phys_horizon = int(phys_horizon)
+        self.use_sys_id = bool(use_sys_id)
+        self.icl_end2end_history = bool(icl_end2end_history)
+        self.sys_dim = int(sys_dim)
+        self.mh_dim = int(mh_dim)
+        self.latent_dim = self.sys_dim + self.mh_dim
+        self.ensemble_size = int(ensemble_size)
+
+        self.sys_radius = math.sqrt(float(self.sys_dim))
+        self.mh_radius = math.sqrt(float(self.mh_dim))
+        self.sphere_radius = math.sqrt(float(self.latent_dim))
+        self.c_align = math.sqrt(min(64.0, 0.75 * float(self.pd_dim)) / float(self.latent_dim))
+
+        # 1. Pose-Free 7-Step `(norm_delta_o, act)` Causal System-ID Stem (`0` static pose `o_t`)
+        self.hist_in = nn.Linear(obs_dim + act_dim, hist_hidden)
+        self.hist_in_norm = nn.LayerNorm(hist_hidden)
+        self.conv1 = nn.Conv1d(hist_hidden, hist_hidden, kernel_size=4, bias=True)
+        self.norm1 = nn.LayerNorm(hist_hidden)
+        self.conv2 = nn.Conv1d(hist_hidden, hist_hidden, kernel_size=4, bias=True)
+        self.norm2 = nn.LayerNorm(hist_hidden)
+        self.sys_proj = nn.Linear(hist_hidden, sys_dim)
+
+        nn.init.orthogonal_(self.hist_in.weight, gain=math.sqrt(2.0))
+        nn.init.zeros_(self.hist_in.bias)
+        for cv in (self.conv1, self.conv2):
+            nn.init.orthogonal_(cv.weight, gain=math.sqrt(2.0))
+            nn.init.zeros_(cv.bias)
+        nn.init.orthogonal_(self.sys_proj.weight, gain=1.0)
+        nn.init.zeros_(self.sys_proj.bias)
+
+        if self.use_sys_id:
+            # Non-shortcut Newton's-2nd-Law acceleration System-ID target (`z_mh` excluded, `u_t` / `o_t` detached!)
+            sys_in_dim = (sys_dim + pd_dim + act_dim) if self.icl_end2end_history else (sys_dim + 2 * obs_dim + act_dim)
+            self.sys_accel_head: Optional[nn.Module] = nn.Sequential(
+                nn.Linear(sys_in_dim, hist_hidden),
+                nn.LayerNorm(hist_hidden),
+                nn.SiLU(),
+                nn.Linear(hist_hidden, obs_dim),
+            )
+            nn.init.orthogonal_(self.sys_accel_head[0].weight, gain=math.sqrt(2.0))
+            nn.init.zeros_(self.sys_accel_head[0].bias)
+            nn.init.orthogonal_(self.sys_accel_head[-1].weight, gain=0.1)
+            nn.init.zeros_(self.sys_accel_head[-1].bias)
+        else:
+            self.sys_accel_head = None
+
+        # 2. Full State Fusion `[u_t, sg(h_hist)] -> z_mh in sqrt(64) S^{63}`
+        self.enc_trunk = SimBaTrunk(pd_dim + hist_hidden, enc_hidden, num_blocks=num_blocks, sphere_norm=False)
+        self.enc_proj = nn.Linear(enc_hidden, mh_dim)
+        nn.init.orthogonal_(self.enc_proj.weight, gain=1.0)
+        nn.init.zeros_(self.enc_proj.bias)
+
+        # 3. Ensemble Latent Physics `(z, a) -> (z_next, rew_logits, cont_logit)`
+        self.dyn_in = BatchedEnsembleLinear(ensemble_size, self.latent_dim + act_dim, dyn_hidden, gain=math.sqrt(2.0))
+        self.dyn_blocks = nn.ModuleList([BatchedEnsembleSimBaBlock(ensemble_size, dyn_hidden) for _ in range(num_blocks)])
+        self.dyn_norm = EnsembleLayerNorm(ensemble_size, dyn_hidden)
+        self.delta_sys_head = BatchedEnsembleLinear(ensemble_size, dyn_hidden, sys_dim, gain=0.05)
+        self.delta_mh_head = BatchedEnsembleLinear(ensemble_size, dyn_hidden, mh_dim, gain=0.1)
+        self.rew_head = BatchedEnsembleLinear(ensemble_size, dyn_hidden, num_bins, gain=0.01)
+        self.cont_head = BatchedEnsembleLinear(ensemble_size, dyn_hidden, 1, gain=0.1, init_bias=3.0)
+
+        if self.phys_horizon > 1:
+            self.kin_decoder: Optional[nn.Module] = nn.Sequential(
+                nn.Linear(self.latent_dim, dyn_hidden),
+                nn.LayerNorm(dyn_hidden),
+                nn.SiLU(),
+                nn.Linear(dyn_hidden, 2 * obs_dim),
+            )
+        else:
+            self.kin_decoder = None
+
+        # 4. Detached On-Policy Rollout Value Head `v_ctrl(z.detach())`
+        self.v_ctrl_trunks = nn.ModuleList(
+            [SimBaTrunk(self.latent_dim, dyn_hidden, num_blocks=num_blocks, sphere_norm=False) for _ in range(2)]
+        )
+        self.v_ctrl_heads = nn.ModuleList([nn.Linear(dyn_hidden, num_bins) for _ in range(2)])
+        for vch in self.v_ctrl_heads:
+            nn.init.orthogonal_(vch.weight, gain=0.01)
+            nn.init.zeros_(vch.bias)
+
+    @property
+    def ctrl_dim(self) -> int:
+        return self.pd_dim + self.latent_dim
+
+    def encode_history_seq(self, norm_delta_seq: torch.Tensor, act_seq: torch.Tensor) -> torch.Tensor:
+        x = torch.cat([norm_delta_seq, act_seq], dim=-1)
+        h = F.silu(self.hist_in_norm(self.hist_in(x)))
+        c1 = self.conv1(h.transpose(1, 2)).transpose(1, 2)
+        h1 = h[:, 3:, :] + F.silu(self.norm1(c1))
+        c2 = self.conv2(h1.transpose(1, 2)).transpose(1, 2)
+        return h1[:, 3:, :] + F.silu(self.norm2(c2))
+
+    def encode_z_from_u_and_hist(
+        self, u: torch.Tensor, h_hist: torch.Tensor
+    ) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+        c_sys = sphere_norm_fixed(self.sys_proj(h_hist), self.sys_radius)
+        h_in = h_hist if self.icl_end2end_history else h_hist.detach()
+        z_mh = sphere_norm_fixed(self.enc_proj(self.enc_trunk(torch.cat([u, h_in], dim=-1))), self.mh_radius)
+        z_full = torch.cat([c_sys, z_mh], dim=-1)
+        return z_full, c_sys, z_mh
+
+    def build_ctrl_state(self, u: torch.Tensor, z_full: torch.Tensor) -> torch.Tensor:
+        return torch.cat([u, self.c_align * z_full], dim=-1)
+
+    def encode_window(
+        self, norm_obs_8: torch.Tensor, norm_delta_7: torch.Tensor, act_prev_7: torch.Tensor
+    ) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+        u_t = torch.cat([norm_obs_8[:, -1], norm_delta_7[:, -1], act_prev_7[:, -1], act_prev_7[:, -2]], dim=-1)
+        h_hist = self.encode_history_seq(norm_delta_7, act_prev_7).squeeze(1)
+        z_t, c_sys, z_mh = self.encode_z_from_u_and_hist(u_t, h_hist)
+        s_ctrl = self.build_ctrl_state(u_t, z_t)
+        return s_ctrl, z_t, c_sys, z_mh
+
+    def step_physics(self, z: torch.Tensor, a: torch.Tensor) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+        d = self.dyn_in(torch.cat([z, a], dim=-1))
+        for blk in self.dyn_blocks:
+            d = blk(d)
+        d = self.dyn_norm(d)
+        c_prev, zm_prev = z[..., : self.sys_dim], z[..., self.sys_dim :]
+        c_next = sphere_norm_fixed(c_prev + self.delta_sys_head(d), self.sys_radius)
+        zm_next = sphere_norm_fixed(zm_prev + self.delta_mh_head(d), self.mh_radius)
+        return torch.cat([c_next, zm_next], dim=-1), self.rew_head(d), self.cont_head(d).squeeze(-1)
+
+    def predict_v_ctrl_logits(self, z: torch.Tensor) -> Tuple[torch.Tensor, torch.Tensor]:
+        orig = z.shape[:-1]
+        zf = z.reshape(-1, self.latent_dim)
+        return (
+            self.v_ctrl_heads[0](self.v_ctrl_trunks[0](zf)).reshape(*orig, -1),
+            self.v_ctrl_heads[1](self.v_ctrl_trunks[1](zf)).reshape(*orig, -1),
+        )
+
+    def predict_v_ctrl_mean_and_diff(
+        self, z: torch.Tensor, val_dist: ExactSymExpCategorical
+    ) -> Tuple[torch.Tensor, torch.Tensor]:
+        l1, l2 = self.predict_v_ctrl_logits(z)
+        v1, v2 = val_dist.decode(l1), val_dist.decode(l2)
+        v_cons = 0.75 * torch.minimum(v1, v2) + 0.25 * 0.5 * (v1 + v2)
+        return v_cons, (v1 - v2).abs()
+
+
+# =============================================================================
+# Module 2: Twin Distributional Critic (Stripped Reference vs Parameter-Free Clean)
+# =============================================================================
+
+
+class CleanMultiHorizonCritic(nn.Module):
+    def __init__(self, s_dim: int, act_dim: int, hidden_dim: int = 384, num_blocks: int = 2, num_bins: int = 101):
+        super().__init__()
+        self.num_bins = int(num_bins)
+        self.q_trunks = nn.ModuleList(
+            [SimBaTrunk(s_dim + act_dim, hidden_dim, num_blocks=num_blocks, sphere_norm=False) for _ in range(2)]
+        )
+        self.q_heads = nn.ModuleList([nn.Linear(hidden_dim, num_bins) for _ in range(2)])
+        for qh in self.q_heads:
+            nn.init.orthogonal_(qh.weight, gain=0.01)
+            nn.init.zeros_(qh.bias)
+
+        self.register_buffer("gamma2n_vec", torch.tensor([[0.99 ** 2, 0.99 ** 10, 0.99 ** 40, 0.99 ** 100]], dtype=torch.float32))
+        self.register_buffer("age_scale_vec", torch.tensor([[0.0, 0.25, 0.65, 1.0]], dtype=torch.float32))
+        self.register_buffer("mc_var_vec", torch.tensor([[0.0, 0.03, 0.09, 0.18]], dtype=torch.float32))
+        self.register_buffer("steps_minus1", torch.tensor([[0.0, 4.0, 19.0, 49.0]], dtype=torch.float32))
+
+    def forward_logits(self, s: torch.Tensor, a: torch.Tensor) -> Tuple[torch.Tensor, torch.Tensor]:
+        sa = torch.cat([s, a], dim=-1)
+        return self.q_heads[0](self.q_trunks[0](sa)), self.q_heads[1](self.q_trunks[1](sa))
+
+    def evaluate(
+        self, s: torch.Tensor, a: torch.Tensor, val_dist: ExactSymExpCategorical, s_scale: torch.Tensor
+    ) -> Dict[str, torch.Tensor]:
+        l1, l2 = self.forward_logits(s, a)
+        p1, p2 = F.softmax(l1, dim=-1), F.softmax(l2, dim=-1)
+        atoms = val_dist.atom_values
+        q1 = torch.sum(p1 * atoms, dim=-1)
+        q2 = torch.sum(p2 * atoms, dim=-1)
+
+        # Raw distributional variance `Var_Z(s, a)` in return^2 units (for parameter-free `sigma_loc`)
+        raw_v1 = torch.sum(p1 * (atoms - q1.unsqueeze(-1)).pow(2), dim=-1)
+        raw_v2 = torch.sum(p2 * (atoms - q2.unsqueeze(-1)).pow(2), dim=-1)
+        raw_var_z = 0.5 * (raw_v1 + raw_v2) + 0.25 * (q1 - q2).pow(2)
+
+        inv_s = 1.0 / torch.clamp(s_scale, min=0.05)
+        ens_var = ((q1 - q2) * inv_s).pow(2)
+        dist_var = 0.5 * (raw_v1 + raw_v2) * (inv_s.pow(2))
+        q_min = torch.minimum(q1, q2)
+        q_max = torch.maximum(q1, q2)
+        return {
+            "l1": l1,
+            "l2": l2,
+            "q_min": q_min,
+            "q_max": q_max,
+            "q_actor": 0.75 * q_min + 0.25 * 0.5 * (q1 + q2),
+            "q_mean": 0.5 * (q1 + q2),
+            "ens_var": ens_var,
+            "dist_var": dist_var,
+            "raw_var_z": raw_var_z,
+        }
+
+    def legacy_stripped_weights(
+        self,
+        sig_boot_sq: torch.Tensor,
+        y_all: torch.Tensor,
+        raw_dev_vec: torch.Tensor,
+        ex_dev_vec: torch.Tensor,
+        age_norm: torch.Tensor,
+        alive_vec: torch.Tensor,
+        s_eff: torch.Tensor,
+    ) -> torch.Tensor:
+        """`PMCC-Unified`'s horizon rule with `sens_net` & `mh_lag_sq` dropped (`kappa=2.2, beta=0.75` init baselines)."""
+        inv_s = 1.0 / torch.clamp(s_eff, min=0.05)
+        y_1 = y_all[:, 0:1]
+        neg_drop = F.relu(y_1 - y_all) * inv_s
+        pos_gain_50 = F.relu(y_all[:, 3:4] - y_all[:, :3]) * inv_s
+        pos_trust = torch.exp(-0.20 * ex_dev_vec[:, 3] - 0.30 * age_norm).unsqueeze(-1)
+        pos_lag_sq = torch.clamp(torch.cat([pos_gain_50.pow(2) * pos_trust, torch.zeros_like(y_1)], dim=-1), max=1.60)
+
+        boot_err = self.gamma2n_vec.to(y_all.dtype) * alive_vec * sig_boot_sq.unsqueeze(-1) + self.mc_var_vec.to(y_all.dtype)
+        crash_subopt = 2.20 * neg_drop * raw_dev_vec
+        alive_subopt = torch.clamp(2.20 * neg_drop * (0.15 + 0.45 * raw_dev_vec + 0.35 * ex_dev_vec), max=2.50)
+        subopt_err = torch.where(alive_vec > 0.5, alive_subopt, crash_subopt)
+        is_nonpos = (y_all <= (y_1 + 0.02 * s_eff)).float()
+        age_err = 0.75 * (0.20 + 0.80 * is_nonpos) * age_norm.unsqueeze(-1) * self.age_scale_vec.to(y_all.dtype)
+
+        inv_err = 1.0 / (boot_err + subopt_err + age_err + pos_lag_sq + 0.08)
+        return inv_err / torch.sum(inv_err, dim=-1, keepdim=True)
+
+    def clean_likelihood_weights(
+        self,
+        raw_var_z: torch.Tensor,
+        sigma_loc: torch.Tensor,
+        y_all: torch.Tensor,
+        raw_dev_vec: torch.Tensor,
+        mahal_0: torch.Tensor,
+        mean_actor_var: torch.Tensor,
+        alive_vec: torch.Tensor,
+    ) -> torch.Tensor:
+        """
+        Parameter-free Gauss-Markov + Excess Policy-NLL horizon precision (`0` timers, `0` magic constants):
+          - `sig_boot_sq = Var_Z / sigma_loc^2 in (0, 1)`
+          - `excess_nll_n` cuts off-policy/exploratory trajectories ONLY when `Y_n < Y_1`!
+        """
+        sig_boot_sq = raw_var_z / (sigma_loc.pow(2) + 1e-6)
+        boot_err = self.gamma2n_vec.to(y_all.dtype) * alive_vec * sig_boot_sq.unsqueeze(-1)
+
+        # Standardized excess NLL above expected on-policy entropy (`0.5` per step under unit Gaussian)
+        steps_m1 = self.steps_minus1.to(y_all.dtype)
+        beh_excess = F.relu(raw_dev_vec / (2.0 * mean_actor_var + 1e-4) - 0.5 * steps_m1)
+        drift_excess = steps_m1 * F.relu(mahal_0.unsqueeze(-1) - 0.5)
+        is_worse = (y_all < y_all[:, 0:1]).to(y_all.dtype)
+        off_err = is_worse * (beh_excess + drift_excess)
+
+        eps_bin = 1.0 / float(self.num_bins)
+        inv_err = 1.0 / (boot_err + off_err + eps_bin)
+        return inv_err / torch.sum(inv_err, dim=-1, keepdim=True)
+
+    def general_timerfree_weights(
+        self,
+        sig_boot_sq: torch.Tensor,
+        y_all: torch.Tensor,
+        raw_dev_vec: torch.Tensor,
+        ex_dev_vec: torch.Tensor,
+        pol_drift_0: torch.Tensor,
+        alive_vec: torch.Tensor,
+        s_eff: torch.Tensor,
+        gate_mc_on_breakthrough: bool = False,
+    ) -> torch.Tensor:
+        """
+        Horizon-agnostic general rule (`c6_general` / `c7_icl_history`, `0` wall-clock `30,000` timers!):
+          - Preserves `c1`'s smooth magnitude-weighted `neg_drop` truncation on crashes & stumbles.
+          - Replaces `age_env_steps / 30,000` completely with live policy drift `pol_drift_0`,
+            gated strictly to `0.0` whenever `Y_n > Y_1` so positive breakthroughs never decay at `500k-20M+` steps!
+        """
+        inv_s = 1.0 / torch.clamp(s_eff, min=0.05)
+        y_1 = y_all[:, 0:1]
+        neg_drop = F.relu(y_1 - y_all) * inv_s
+        pos_gain_50 = F.relu(y_all[:, 3:4] - y_all[:, :3]) * inv_s
+        pos_trust = torch.exp(-0.20 * ex_dev_vec[:, 3]).unsqueeze(-1)
+        pos_lag_sq = torch.clamp(torch.cat([pos_gain_50.pow(2) * pos_trust, torch.zeros_like(y_1)], dim=-1), max=1.60)
+
+        # Smooth non-improvement gate: -> 0 on breakthroughs (Y_n > Y_1), -> 1 on stale plateaus/drops
+        nonpos_gate = torch.sigmoid(-10.0 * ((y_all - y_1) * inv_s - 0.02))
+        mc_term = (nonpos_gate if gate_mc_on_breakthrough else 1.0) * self.mc_var_vec.to(y_all.dtype)
+        boot_err = self.gamma2n_vec.to(y_all.dtype) * alive_vec * sig_boot_sq.unsqueeze(-1) + mc_term
+        crash_subopt = 2.20 * neg_drop * raw_dev_vec
+        alive_subopt = torch.clamp(2.20 * neg_drop * (0.15 + 0.45 * raw_dev_vec + 0.35 * ex_dev_vec), max=2.50)
+        subopt_err = torch.where(alive_vec > 0.5, alive_subopt, crash_subopt)
+
+        drift_err = 0.75 * nonpos_gate * pol_drift_0.unsqueeze(-1) * self.age_scale_vec.to(y_all.dtype)
+
+        inv_err = 1.0 / (boot_err + subopt_err + drift_err + pos_lag_sq + 0.08)
+        return inv_err / torch.sum(inv_err, dim=-1, keepdim=True)
+
+    def scalefree_timerfree_weights(
+        self,
+        sig_boot_sq: torch.Tensor,
+        y_all: torch.Tensor,
+        raw_dev_vec: torch.Tensor,
+        ex_dev_vec: torch.Tensor,
+        pol_drift_0: torch.Tensor,
+        alive_vec: torch.Tensor,
+        steps_vec: torch.Tensor,
+        gamma: float,
+        s_eff: torch.Tensor,
+    ) -> torch.Tensor:
+        """
+        100% Scale-Free Unbounded Horizon Rule (`c8_scalefree_horizon`: `{1, n_i ~ LogUniform(2, L_i), L_i}`):
+          - ZERO manual horizon integers (`{5, 20, 50}` dropped!) and ZERO hardcoded 4-vectors!
+          - Analytical geometric variance accumulation `var_acc(n) = 1 - gamma^{2(n-1)} in [0, 1]`.
+          - Reaches full episode end `L_i` (up to `1,000` steps) in a single update when `Y^{(L_i)} > Y^{(1)}`,
+            while cutting failed off-policy trajectories via exact cumulative action deviation.
+        """
+        inv_s = 1.0 / torch.clamp(s_eff, min=0.05)
+        y_1 = y_all[:, 0:1]
+        neg_drop = F.relu(y_1 - y_all) * inv_s
+
+        steps_m1 = torch.clamp(steps_vec - 1.0, min=0.0)
+        gamma2n = gamma ** (2.0 * steps_vec)
+        var_acc = 1.0 - (gamma ** (2.0 * steps_m1))
+
+        # Lag penalty relative to whichever horizon (`n_i` or `L_i`) found the best trustworthy breakthrough
+        trust_vec = torch.exp(-0.20 * ex_dev_vec)
+        trusted_y = y_1 + trust_vec * F.relu(y_all - y_1)
+        y_best = trusted_y.max(dim=-1, keepdim=True).values
+        pos_lag_sq = torch.clamp(((y_best - trusted_y) * inv_s).pow(2), max=1.60)
+
+        nonpos_gate = torch.sigmoid(-10.0 * ((y_all - y_1) * inv_s - 0.02))
+        boot_err = gamma2n * alive_vec * sig_boot_sq.unsqueeze(-1) + 0.18 * nonpos_gate * var_acc
+        crash_subopt = 2.20 * neg_drop * raw_dev_vec
+        alive_subopt = torch.clamp(2.20 * neg_drop * (0.15 + 0.45 * raw_dev_vec + 0.35 * ex_dev_vec), max=3.50)
+        subopt_err = torch.where(alive_vec > 0.5, alive_subopt, crash_subopt)
+        drift_err = 0.75 * nonpos_gate * pol_drift_0.unsqueeze(-1) * var_acc
+
+        inv_err = 1.0 / (boot_err + subopt_err + drift_err + pos_lag_sq + 0.08)
+        return inv_err / torch.sum(inv_err, dim=-1, keepdim=True)
+
+    def scalefree_unified_weights(
+        self,
+        sig_boot_sq: torch.Tensor,
+        y_all: torch.Tensor,
+        raw_dev_vec: torch.Tensor,
+        ex_dev_vec: torch.Tensor,
+        pol_arc: torch.Tensor,
+        alive_vec: torch.Tensor,
+        steps_vec: torch.Tensor,
+        gamma: float,
+        s_eff: torch.Tensor,
+    ) -> torch.Tensor:
+        """
+        Unified Scale-Free Horizon Precision (`c9_scalefree_unified`: `0` `{1,5,20,50}` integers, `0` `30k` timer!):
+          - Measures true trajectory staleness via cumulative policy parameter rotation `pol_arc` (radians of
+            `actor_ema` arc-length since transition collection) rather than t=0 action surprise `mahal_0`.
+          - Decays positive-lag trust smoothly with total cumulative off-policy action deviation `raw_dev_vec`
+            so `900`-step noisy or non-stationary trajectories (`HalfCheetah` mid-episode physics shift,
+            `Walker2d-PosOnly`) never overwrite local Bellman targets, while clean sparse/delayed breakthroughs
+            propagate across the entire episode in a single update.
+        """
+        inv_s = 1.0 / torch.clamp(s_eff, min=0.05)
+        y_1 = y_all[:, 0:1]
+        neg_drop = F.relu(y_1 - y_all) * inv_s
+
+        steps_m1 = torch.clamp(steps_vec - 1.0, min=0.0)
+        gamma2n = gamma ** (2.0 * steps_vec)
+        var_acc = 1.0 - (gamma ** (2.0 * steps_m1))
+
+        pol_arc_col = pol_arc.unsqueeze(-1)
+        trust_vec = torch.exp(-0.10 * raw_dev_vec - 0.25 * ex_dev_vec - 0.45 * pol_arc_col * var_acc)
+        trusted_y = y_1 + trust_vec * F.relu(y_all - y_1)
+        y_best = trusted_y.max(dim=-1, keepdim=True).values
+        pos_lag_sq = torch.clamp(((y_best - trusted_y) * inv_s).pow(2), max=1.60)
+
+        nonpos_gate = torch.sigmoid(-10.0 * ((y_all - y_1) * inv_s - 0.02))
+        off_var_floor = 0.03 * raw_dev_vec + 0.15 * (1.0 - trust_vec) * pol_arc_col * var_acc
+        boot_err = gamma2n * alive_vec * sig_boot_sq.unsqueeze(-1) + 0.18 * nonpos_gate * var_acc + off_var_floor
+        crash_subopt = 2.20 * neg_drop * raw_dev_vec
+        alive_subopt = torch.clamp(2.20 * neg_drop * (0.15 + 0.45 * raw_dev_vec + 0.35 * ex_dev_vec), max=3.50)
+        subopt_err = torch.where(alive_vec > 0.5, alive_subopt, crash_subopt)
+        drift_err = 0.75 * nonpos_gate * pol_arc_col * var_acc
+
+        inv_err = 1.0 / (boot_err + subopt_err + drift_err + pos_lag_sq + 0.08)
+        return inv_err / torch.sum(inv_err, dim=-1, keepdim=True)
+
+
+# =============================================================================
+# Fast TorchJIT CPU Evaluator (`1.86e-8` Exact Train-Test Parity, `0` Sys2 Overhead)
+# =============================================================================
+
+
+class FastCPUPMCCCleanEvalActor(EvalActor):
+    def __init__(
+        self,
+        enc_targ: CleanStationarySplitEncoder,
+        actor_ema: LocallyLinearSimBaActor,
+        obs_rms: RunningMeanStd,
+        delta_rms: ZeroCenteredRMS,
+        obs_dim: int,
+        act_dim: int,
+        history_len: int,
+        obs_clip: float,
+        delta_clip: float,
+    ):
+        self.obs_dim = int(obs_dim)
+        self.act_dim = int(act_dim)
+        self.W = int(history_len)
+        self.obs_clip = float(obs_clip)
+        self.delta_clip = float(delta_clip)
+        self.obs_mean = obs_rms.mean.astype(np.float32).copy()
+        self.obs_inv_std = (1.0 / np.sqrt(obs_rms.var.astype(np.float32) + 1e-8)).copy()
+        self.delta_inv_rms = (1.0 / np.sqrt(delta_rms.sq_mean.astype(np.float32) + 1e-6)).copy()
+
+        enc_cpu = copy.deepcopy(enc_targ).cpu().eval()
+        act_cpu = copy.deepcopy(actor_ema).cpu().eval()
+
+        class _FusedStep(nn.Module):
+            def __init__(self, e: CleanStationarySplitEncoder, a: LocallyLinearSimBaActor):
+                super().__init__()
+                self.e = e
+                self.a = a
+
+            def forward(self, no8: torch.Tensor, nd7: torch.Tensor, ha7: torch.Tensor) -> torch.Tensor:
+                s_ctrl, _, _, _ = self.e.encode_window(no8, nd7, ha7)
+                mu, _ = self.a(s_ctrl)
+                return torch.tanh(mu)
+
+        with torch.no_grad():
+            d_no8 = torch.zeros((1, self.W, self.obs_dim), dtype=torch.float32)
+            d_nd7 = torch.zeros((1, self.W - 1, self.obs_dim), dtype=torch.float32)
+            d_ha7 = torch.zeros((1, self.W - 1, self.act_dim), dtype=torch.float32)
+            self.traced = torch.jit.trace(_FusedStep(enc_cpu, act_cpu), (d_no8, d_nd7, d_ha7))
+
+        self._hist_obs = np.zeros((self.W, self.obs_dim), dtype=np.float32)
+        self._hist_act = np.zeros((self.W - 1, self.act_dim), dtype=np.float32)
+        self._has_obs = False
+
+    def reset_episode(self) -> None:
+        self._hist_obs.fill(0.0)
+        self._hist_act.fill(0.0)
+        self._has_obs = False
+
+    def act(self, obs: np.ndarray) -> np.ndarray:
+        o = np.asarray(obs, dtype=np.float32)
+        if not self._has_obs:
+            self._hist_obs[:] = o[None, :]
+            self._has_obs = True
+        else:
+            self._hist_obs[:-1] = self._hist_obs[1:]
+            self._hist_obs[-1] = o
+
+        no8 = np.clip((self._hist_obs - self.obs_mean) * self.obs_inv_std, -self.obs_clip, self.obs_clip)
+        nd7 = np.clip((self._hist_obs[1:] - self._hist_obs[:-1]) * self.delta_inv_rms, -self.delta_clip, self.delta_clip)
+        with torch.no_grad():
+            a_t = self.traced(
+                torch.from_numpy(no8).unsqueeze(0),
+                torch.from_numpy(nd7).unsqueeze(0),
+                torch.from_numpy(self._hist_act).unsqueeze(0),
+            )
+        a_np = np.clip(a_t[0].numpy().astype(np.float32), -1.0, 1.0)
+        self._hist_act[:-1] = self._hist_act[1:]
+        self._hist_act[-1] = a_np
+        return a_np
+
+
+# =============================================================================
+# Training Loop (`PMCC-Clean` 4-Arm Causal Isolation)
+# =============================================================================
+
+
+def tanh_gaussian_logp_and_mahal(
+    a_clamped: torch.Tensor, mean: torch.Tensor, log_std: torch.Tensor
+) -> Tuple[torch.Tensor, torch.Tensor]:
+    a_safe = torch.clamp(a_clamped, -0.999999, 0.999999)
+    u = 0.5 * (torch.log1p(a_safe) - torch.log1p(-a_safe))
+    std = log_std.exp()
+    z = (u - mean) / (std + 1e-8)
+    mahal = 0.5 * z.pow(2).mean(dim=-1)
+    log_prob_u = -0.5 * (z.pow(2) + 2.0 * log_std + math.log(2.0 * math.pi))
+    log_det_jac = 2.0 * (math.log(2.0) - u - F.softplus(-2.0 * u))
+    return (log_prob_u - log_det_jac).mean(dim=-1), mahal
+
+
+def sample_scalefree_batch(
+    buf: AMHCTrajectoryBuffer,
+    batch_size: int,
+    W: int,
+    K_phys: int,
+    gamma_pows_ep: torch.Tensor,
+    offs_ep: torch.Tensor,
+    recent_frac: float = 0.60,
+    born_travel_buf: Optional[torch.Tensor] = None,
+    cum_pol_travel: Optional[torch.Tensor] = None,
+    horizon_cap: Optional[int] = None,
+    quartet: bool = False,
+    log_pol_arc: bool = False,
+) -> Dict[str, Any]:
+    """
+    Scale-Free Unbounded `{1, n_i ~ LogUniform(2, L_i), L_i (Episode-End)}` Trajectory Sampler:
+      - Zero hardcoded horizon integers (`{5, 20, 50}` completely eliminated).
+      - 100% static tensor shapes (`[B, 1000]` prefix sum) -> CUDAGraph-safe & O(1) per anchor!
+    """
+    B = int(batch_size)
+    B_rec = int(round(B * recent_frac))
+    B_uni = B - B_rec
+    max_scan = int(offs_ep.shape[0])
+
+    env_idx = torch.clamp(
+        (torch.rand((B,), dtype=torch.float64, device=buf.device) * float(buf.num_envs)).long(),
+        0,
+        buf.num_envs - 1,
+    )
+    t_uni = torch.minimum(
+        (torch.rand((B_uni,), dtype=torch.float64, device=buf.device) * buf.ptr_f64_gpu).long(),
+        buf.max_ptr_gpu,
+    )
+    t_rec = torch.minimum(
+        (buf.rec_lo_f64_gpu + torch.rand((B_rec,), dtype=torch.float64, device=buf.device) * buf.rec_span_f64_gpu).long(),
+        buf.max_ptr_gpu,
+    )
+    t_idx = torch.cat([t_uni, t_rec], dim=0)
+    age_env_steps = torch.clamp(buf.ptr_f32_gpu - t_idx.float(), min=0.0) * float(buf.num_envs)
+
+    s = buf.ep_start[env_idx, t_idx]
+    e = torch.minimum(buf.ep_end[env_idx, t_idx], buf.max_ptr_gpu)
+
+    offs_hist = buf._get_arange(-(W - 1), 1)
+    obs_hist = buf.obs[env_idx[:, None], torch.maximum(t_idx[:, None] + offs_hist[None, :], s[:, None])]
+    offs_fut = buf._get_arange(0, K_phys)
+    q_fut_raw = t_idx[:, None] + offs_fut[None, :]
+    valid_phys = (q_fut_raw <= e[:, None]).float()
+    q_fut = torch.minimum(q_fut_raw, e[:, None])
+    seq_obs = torch.cat([obs_hist, buf.next_obs[env_idx[:, None], q_fut]], dim=1)
+
+    offs_act = buf._get_arange(-(W - 1), K_phys)
+    q_act_raw = t_idx[:, None] + offs_act[None, :]
+    act_valid = (q_act_raw >= s[:, None]) & (q_act_raw <= e[:, None])
+    seq_act = torch.where(
+        act_valid.unsqueeze(-1),
+        buf.act[env_idx[:, None], torch.clamp(q_act_raw, s[:, None], e[:, None])],
+        buf.zero_act,
+    )
+
+    fut_rew = torch.where(valid_phys > 0.5, buf.rew[env_idx[:, None], q_fut], 0.0)
+    fut_term = torch.where(valid_phys > 0.5, buf.term[env_idx[:, None], q_fut], 0.0)
+
+    eff_cap = min(max_scan, int(horizon_cap)) if horizon_cap is not None else max_scan
+    L_rem = torch.clamp(e - t_idx + 1, min=1, max=eff_cap)
+    log_lo = math.log(2.0)
+    log_hi = torch.log(torch.clamp(L_rem.float(), min=2.0))
+    n_end = L_rem
+    if quartet:
+        # 2-stratum log-partition of [2, L_rem] around geometric midpoint sqrt(2 * L_rem) + exact boundaries {1, L_rem}
+        log_mid = 0.5 * (log_lo + log_hi)
+        u1 = torch.rand((B,), dtype=torch.float32, device=buf.device)
+        u2 = torch.rand((B,), dtype=torch.float32, device=buf.device)
+        n_low = torch.minimum(torch.clamp(torch.exp(log_lo + u1 * (log_mid - log_lo)).floor().long(), min=1), L_rem)
+        n_high = torch.minimum(torch.clamp(torch.exp(log_mid + u2 * (log_hi - log_mid)).floor().long(), min=1), L_rem)
+    else:
+        u_r = torch.rand((B,), dtype=torch.float32, device=buf.device)
+        n_mid = torch.minimum(torch.clamp(torch.exp(log_lo + u_r * (log_hi - log_lo)).floor().long(), min=1), L_rem)
+
+    q_ep_raw = t_idx[:, None] + offs_ep[None, :]
+    valid_ep = q_ep_raw <= e[:, None]
+    q_ep = torch.minimum(q_ep_raw, e[:, None])
+    rews_ep = torch.where(valid_ep, buf.rew[env_idx[:, None], q_ep], 0.0) * gamma_pows_ep[:max_scan][None, :]
+    devs_ep = torch.where(valid_ep, buf.expl_dev[env_idx[:, None], q_ep], 0.0)
+    csum_r = torch.cumsum(rews_ep, dim=1)
+    csum_d = torch.cumsum(devs_ep, dim=1) - devs_ep[:, 0:1]
+
+    def _pack_anchor(n_steps: torch.Tensor) -> Dict[str, torch.Tensor]:
+        idx = n_steps - 1
+        r_sum = csum_r.gather(1, idx.unsqueeze(1)).squeeze(1)
+        d_sum = csum_d.gather(1, idx.unsqueeze(1)).squeeze(1)
+        last_q = t_idx + idx
+        alive_a = 1.0 - buf.term[env_idx, last_q]
+        disc_a = gamma_pows_ep[n_steps] * alive_a
+        bobs_a, bact_a = buf._extract_after_window(env_idx, last_q, s, W)
+        return {
+            "r": r_sum,
+            "disc": disc_a,
+            "alive": alive_a,
+            "dev": d_sum,
+            "bobs": bobs_a,
+            "bact": bact_a,
+        }
+
+    h_end = _pack_anchor(n_end)
+    if born_travel_buf is not None and cum_pol_travel is not None:
+        raw_arc = torch.clamp(cum_pol_travel - born_travel_buf[env_idx, t_idx], min=0.0)
+        pol_arc = torch.log1p(raw_arc) if log_pol_arc else (3.0 * raw_arc)
+    else:
+        pol_arc = torch.zeros((B,), dtype=torch.float32, device=buf.device)
+
+    out_batch: Dict[str, Any] = {
+        "seq_obs": seq_obs,
+        "seq_act": seq_act,
+        "age_env_steps": age_env_steps,
+        "pol_arc": pol_arc,
+        "valid_phys": valid_phys,
+        "fut_rew": fut_rew,
+        "fut_term": fut_term,
+        "r_1": fut_rew[:, 0],
+        "disc_1": buf.gamma * (1.0 - fut_term[:, 0]),
+        "alive_1": 1.0 - fut_term[:, 0],
+        "h_end": h_end,
+    }
+    if quartet:
+        out_batch["h_low"] = _pack_anchor(n_low)
+        out_batch["h_high"] = _pack_anchor(n_high)
+        out_batch["steps_vec"] = torch.stack([torch.ones_like(n_end), n_low, n_high, n_end], dim=1).float()
+    else:
+        out_batch["h_mid"] = _pack_anchor(n_mid)
+        out_batch["steps_vec"] = torch.stack([torch.ones_like(n_mid), n_mid, n_end], dim=1).float()
+    return out_batch
+
+
+def train_pmcc_clean(
+    task_id: str,
+    seed: int = 0,
+    cfg: PMCCCleanConfig = PMCCCleanConfig(),
+    max_steps_override: Optional[int] = None,
+    eval_interval_override: Optional[int] = None,
+    save_result: bool = True,
+    results_root: Path = RESULTS_ROOT,
+    verbose: bool = True,
+    batch_env: Optional[Any] = None,
+) -> Dict[str, Any]:
+    assert cfg.arm in VALID_CLEAN_ARMS, f"Unknown arm {cfg.arm}"
+    torch.set_num_threads(1)
+    torch.backends.cuda.matmul.allow_tf32 = True
+    torch.backends.cudnn.allow_tf32 = True
+    torch.set_float32_matmul_precision("high")
+    set_global_seed(seed)
+
+    if task_id in TASK_SPECS:
+        spec = TASK_SPECS[task_id]
+        budget_steps = int(max_steps_override) if max_steps_override is not None else int(spec.budget_steps)
+        eval_interval = int(eval_interval_override) if eval_interval_override is not None else int(spec.eval_interval)
+    else:
+        assert max_steps_override is not None and eval_interval_override is not None
+        budget_steps, eval_interval = int(max_steps_override), int(eval_interval_override)
+
+    eff_warmup = min(int(cfg.warmup_steps), max(320, budget_steps // 3))
+    N_envs, W, B = int(cfg.num_envs), int(cfg.history_len), int(cfg.batch_size)
+    M, K_phys = int(cfg.ensemble_size), int(cfg.phys_horizon)
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    use_graph = bool(cfg.use_cuda_graph and device.type == "cuda")
+    use_fe = device.type == "cuda"
+
+    if batch_env is not None:
+        envs = []
+        obs_dim, act_dim = int(batch_env.obs_dim), int(batch_env.act_dim)
+    else:
+        envs = [suite.make_env(task_id, seed=seed * 10_000 + 1 + i * 997) for i in range(N_envs)]
+        obs_dim = int(envs[0].observation_space.shape[0])
+        act_dim = int(envs[0].action_space.shape[0])
+    pd_dim = 2 * obs_dim + 2 * act_dim
+
+    obs_rms = RunningMeanStd(shape=(obs_dim,), clip=cfg.obs_clip)
+    delta_rms = ZeroCenteredRMS(shape=(obs_dim,), clip=cfg.delta_clip)
+    obs_mean_gpu = torch.zeros((obs_dim,), dtype=torch.float32, device=device)
+    obs_inv_std_gpu = torch.ones((obs_dim,), dtype=torch.float32, device=device)
+    delta_inv_rms_gpu = torch.ones((obs_dim,), dtype=torch.float32, device=device)
+
+    def sync_rms_to_gpu() -> None:
+        obs_mean_gpu.copy_(torch.as_tensor(obs_rms.mean, dtype=torch.float32, device=device))
+        obs_inv_std_gpu.copy_(torch.rsqrt(torch.as_tensor(obs_rms.var, dtype=torch.float32, device=device) + 1e-8))
+        delta_inv_rms_gpu.copy_(torch.rsqrt(torch.as_tensor(delta_rms.sq_mean, dtype=torch.float32, device=device) + 1e-6))
+
+    def norm_obs_torch(raw_o: torch.Tensor) -> torch.Tensor:
+        return torch.clamp((raw_o - obs_mean_gpu) * obs_inv_std_gpu, -cfg.obs_clip, cfg.obs_clip)
+
+    def norm_delta_torch(raw_d: torch.Tensor) -> torch.Tensor:
+        return torch.clamp(raw_d * delta_inv_rms_gpu, -cfg.delta_clip, cfg.delta_clip)
+
+    rew_dist = ExactSymExpCategorical(cfg.num_bins, cfg.vmin_symlog, cfg.vmax_symlog, 0.0, atom_scale=cfg.atom_scale).to(device)
+    val_dist = ExactSymExpCategorical(cfg.num_bins, cfg.vmin_symlog, cfg.vmax_symlog, cfg.target_smooth_eps, atom_scale=cfg.atom_scale).to(device)
+
+    encoder = CleanStationarySplitEncoder(
+        obs_dim,
+        act_dim,
+        pd_dim,
+        phys_horizon=K_phys,
+        use_sys_id=cfg.use_sys_id,
+        icl_end2end_history=cfg.use_icl_end2end_history,
+        sys_dim=cfg.sys_dim,
+        mh_dim=cfg.mh_dim,
+        hist_hidden=cfg.hist_hidden_dim,
+        enc_hidden=cfg.enc_hidden_dim,
+        dyn_hidden=cfg.dyn_hidden_dim,
+        ensemble_size=M,
+        num_blocks=cfg.num_blocks,
+        num_bins=cfg.num_bins,
+    ).to(device)
+    enc_targ = copy.deepcopy(encoder).to(device).requires_grad_(False)
+    s_dim = encoder.ctrl_dim
+
+    critic = CleanMultiHorizonCritic(s_dim, act_dim, cfg.control_hidden_dim, cfg.num_blocks, cfg.num_bins).to(device)
+    critic_targ = copy.deepcopy(critic).to(device).requires_grad_(False)
+
+    actor = LocallyLinearSimBaActor(
+        s_dim, pd_dim, act_dim, cfg.control_hidden_dim, cfg.num_blocks, cfg.log_std_min, cfg.log_std_max
+    ).to(device)
+    actor_ema = copy.deepcopy(actor).to(device).requires_grad_(False)
+
+    log_alpha = nn.Parameter(torch.tensor([math.log(cfg.init_alpha)], dtype=torch.float32, device=device))
+    targ_ent_per_dim = max(
+        cfg.entropy_base_per_dim + cfg.entropy_logdim_slope * math.log(float(act_dim)),
+        cfg.entropy_min_per_dim,
+    )
+
+    stem_params = (
+        list(encoder.hist_in.parameters())
+        + list(encoder.hist_in_norm.parameters())
+        + list(encoder.conv1.parameters())
+        + list(encoder.norm1.parameters())
+        + list(encoder.conv2.parameters())
+        + list(encoder.norm2.parameters())
+        + list(encoder.sys_proj.parameters())
+        + (list(encoder.sys_accel_head.parameters()) if encoder.sys_accel_head is not None else [])
+        + list(encoder.enc_trunk.parameters())
+        + list(encoder.enc_proj.parameters())
+    )
+    stem_ids = {id(p) for p in stem_params}
+    head_enc_params = [p for p in encoder.parameters() if id(p) not in stem_ids]
+    all_enc_params = stem_params + head_enc_params
+    crit_params = list(critic.parameters())
+    actor_params = list(actor.parameters())
+    frozen_for_actor = all_enc_params + crit_params + list(critic_targ.parameters()) + list(actor_ema.parameters())
+
+    enc_opt = torch.optim.AdamW(
+        [
+            {"params": stem_params, "lr": cfg.lr * cfg.enc_lr_scale, "weight_decay": 1e-4},
+            {"params": head_enc_params, "lr": cfg.lr, "weight_decay": 1e-4},
+        ],
+        capturable=use_graph,
+        foreach=use_fe,
+    )
+    crit_opt = torch.optim.AdamW(crit_params, lr=cfg.lr, weight_decay=1e-4, capturable=use_graph, foreach=use_fe)
+    actor_opt = torch.optim.AdamW(actor_params, lr=cfg.lr, weight_decay=1e-5, capturable=use_graph, foreach=use_fe)
+    alpha_opt = torch.optim.Adam([log_alpha], lr=cfg.lr, capturable=use_graph, foreach=use_fe)
+
+    enc_p_t, enc_tp_t = tuple(encoder.parameters()), tuple(enc_targ.parameters())
+    crit_p_t, crit_tp_t = tuple(critic.parameters()), tuple(critic_targ.parameters())
+    actor_p_t, actor_ema_p_t = tuple(actor.parameters()), tuple(actor_ema.parameters())
+
+    buffer = AMHCTrajectoryBuffer(
+        N_envs, (budget_steps // N_envs) + 1024, obs_dim, act_dim, cfg.gamma, 50, cfg.recent_window_per_env, device
+    )
+    gamma_horizon_cap: Optional[int] = (
+        int(round(1.0 / max(1.0 - cfg.gamma, 1e-4))) if cfg.use_gamma_horizon_arc else None
+    )
+    max_ep_scan = min(1000, gamma_horizon_cap) if gamma_horizon_cap is not None else 1000
+    gamma_pows_ep = cfg.gamma ** torch.arange(max_ep_scan + 2, dtype=torch.float32, device=device)
+    offs_ep = torch.arange(0, max_ep_scan, dtype=torch.long, device=device)
+    born_travel_buf = torch.zeros((N_envs, (budget_steps // N_envs) + 1024), dtype=torch.float32, device=device)
+    cum_pol_travel = torch.zeros((), dtype=torch.float32, device=device)
+
+    idx05, idx95 = max(0, int(0.05 * (B - 1))), min(B - 1, int(0.95 * (B - 1)))
+    mid_idx = B // 2
+    ret_scale_ema = torch.tensor(1.0, dtype=torch.float32, device=device)
+    mad_2std_ema = torch.tensor(1.0, dtype=torch.float32, device=device)
+    dev_step_ema = torch.tensor(0.15, dtype=torch.float32, device=device)
+    ema_decay = torch.tensor(0.0, dtype=torch.float32, device=device)
+    diag_buf = torch.zeros((16,), dtype=torch.float32, device=device)
+
+    def encode_targ_windows(b_obs: torch.Tensor, b_act_prev7: torch.Tensor) -> Tuple[torch.Tensor, torch.Tensor]:
+        no8 = norm_obs_torch(b_obs)
+        nd7 = norm_delta_torch(b_obs[:, 1:] - b_obs[:, :-1])
+        s, z, _, _ = enc_targ.encode_window(no8, nd7, b_act_prev7)
+        return s, z
+
+    def eval_mve_rollout(
+        z0_det: torch.Tensor,
+        a0_in: torch.Tensor,
+        a_prev1_in: torch.Tensor,
+        norm_scale: torch.Tensor,
+    ) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+        N_in = a0_in.shape[0]
+        z0_ens = z0_det.unsqueeze(0).expand(M, -1, -1)
+        a0_ens = a0_in.unsqueeze(0).expand(M, -1, -1)
+
+        z1, r0_log, c0_log = encoder.step_physics(z0_ens, a0_ens)
+        r0, c0 = rew_dist.decode(r0_log), torch.sigmoid(c0_log)
+        v1, vd1 = encoder.predict_v_ctrl_mean_and_diff(z1, val_dist)
+        g1 = r0 + cfg.gamma * c0 * v1
+
+        if K_phys == 1 or encoder.kin_decoder is None:
+            g_ens = g1
+            vd_mean = (cfg.gamma * c0 * vd1).mean(dim=0)
+            disagree = z1.var(dim=0, unbiased=False).mean(dim=-1)
+        else:
+            ap1_ens = a_prev1_in.unsqueeze(0).expand(M, -1, -1)
+            z1_in = scale_grad(z1, 0.85)
+            kin1 = encoder.kin_decoder(z1_in)
+            u1 = torch.cat([kin1, a0_ens, ap1_ens], dim=-1)
+            s1_flat = torch.cat([u1, encoder.c_align * z1_in], dim=-1).reshape(M * N_in, -1)
+            mu1, _ = actor_ema(s1_flat)
+            a1_ens = torch.tanh(mu1).view(M, N_in, act_dim)
+
+            z2, r1_log, c1_log = encoder.step_physics(z1_in, a1_ens)
+            disc1 = cfg.gamma * c0
+            disc2 = disc1 * (cfg.gamma * torch.sigmoid(c1_log))
+            v2, vd2 = encoder.predict_v_ctrl_mean_and_diff(z2, val_dist)
+            g2 = r0 + disc1 * rew_dist.decode(r1_log) + disc2 * v2
+
+            z2_in = scale_grad(z2, 0.85)
+            kin2 = encoder.kin_decoder(z2_in)
+            u2 = torch.cat([kin2, a1_ens, a0_ens], dim=-1)
+            s2_flat = torch.cat([u2, encoder.c_align * z2_in], dim=-1).reshape(M * N_in, -1)
+            mu2, _ = actor_ema(s2_flat)
+            a2_ens = torch.tanh(mu2).view(M, N_in, act_dim)
+
+            z3, r2_log, c2_log = encoder.step_physics(z2_in, a2_ens)
+            disc3 = disc2 * (cfg.gamma * torch.sigmoid(c2_log))
+            v3, vd3 = encoder.predict_v_ctrl_mean_and_diff(z3, val_dist)
+            g3 = r0 + disc1 * rew_dist.decode(r1_log) + disc2 * rew_dist.decode(r2_log) + disc3 * v3
+
+            g_ens = 0.35 * g1 + 0.35 * g2 + 0.30 * g3
+            vd_mean = (0.35 * disc1 * vd1 + 0.35 * disc2 * vd2 + 0.30 * disc3 * vd3).mean(dim=0)
+            disagree = (
+                z1.var(dim=0, unbiased=False).mean(dim=-1)
+                + z2.var(dim=0, unbiased=False).mean(dim=-1)
+                + z3.var(dim=0, unbiased=False).mean(dim=-1)
+            ) / 3.0
+
+        q_phys_mean = g_ens.mean(dim=0)
+        inv_s = 1.0 / torch.clamp(norm_scale, min=0.05)
+        dyn_var = ((g_ens[0] - g_ens[1]) * inv_s).pow(2) if M >= 2 else torch.zeros_like(q_phys_mean)
+        q_phys_var = dyn_var + (vd_mean * inv_s).pow(2) + (disagree / (encoder.sphere_radius ** 2))
+        return q_phys_mean, q_phys_var, disagree
+
+    def run_learner_cycle() -> None:
+        for iter_i in range(cfg.iters_per_update):
+            if cfg.use_scalefree_horizon:
+                batch = sample_scalefree_batch(
+                    buffer,
+                    B,
+                    W,
+                    K_phys,
+                    gamma_pows_ep,
+                    offs_ep,
+                    recent_frac=cfg.recent_batch_frac,
+                    born_travel_buf=born_travel_buf if cfg.track_pol_arc else None,
+                    cum_pol_travel=cum_pol_travel if cfg.track_pol_arc else None,
+                    horizon_cap=gamma_horizon_cap,
+                    quartet=cfg.use_scalefree_quartet,
+                    log_pol_arc=cfg.use_scalefree_quartet,
+                )
+            else:
+                batch = buffer.sample_batch(B, W, K_phys, recent_frac=cfg.recent_batch_frac)
+                h5, h20, h50 = batch["h5"], batch["h20"], batch["h50"]
+            seq_obs, seq_act = batch["seq_obs"], batch["seq_act"]
+            valid_phys, fut_rew, fut_term = batch["valid_phys"], batch["fut_rew"], batch["fut_term"]
+
+            norm_seq_o = norm_obs_torch(seq_obs)
+            norm_seq_d = norm_delta_torch(seq_obs[:, 1:] - seq_obs[:, :-1])
+            o_0, d_0 = norm_seq_o[:, W - 1], norm_seq_d[:, W - 2]
+            a_prev1_0, a_prev2_0, a_0 = seq_act[:, W - 2], seq_act[:, W - 3], seq_act[:, W - 1]
+            u_0 = torch.cat([o_0, d_0, a_prev1_0, a_prev2_0], dim=-1)
+
+            h_hist_seq_on = encoder.encode_history_seq(norm_seq_d, seq_act)
+            z_0_on, c_0_on, _ = encoder.encode_z_from_u_and_hist(u_0, h_hist_seq_on[:, 0])
+
+            with torch.no_grad():
+                if cfg.clean_credit_and_scale:
+                    s_base = torch.clamp(mad_2std_ema, min=0.05)
+                elif cfg.use_timerfree_general:
+                    # Batch-uniform outlier-capped scale: identical to `ret_scale_ema` on unimodal tasks,
+                    # caps bimodal <10% cliff spikes so 90% pre-cliff states never lose 1st-order gradients!
+                    s_base = torch.clamp(torch.minimum(ret_scale_ema, 4.0 * mad_2std_ema), min=0.05)
+                else:
+                    s_base = torch.clamp(ret_scale_ema, min=0.05)
+
+                h_hist_seq_targ = enc_targ.encode_history_seq(norm_seq_d, seq_act)
+                z_0_targ, _, _ = enc_targ.encode_z_from_u_and_hist(u_0, h_hist_seq_targ[:, 0])
+                s_0_ctrl = enc_targ.build_ctrl_state(u_0, z_0_targ)
+
+                o_fut = norm_seq_o[:, W : W + K_phys]
+                d_fut = norm_seq_d[:, W - 1 : W - 1 + K_phys]
+                u_fut = torch.cat(
+                    [o_fut, d_fut, seq_act[:, W - 1 : W - 1 + K_phys], seq_act[:, W - 2 : W - 2 + K_phys]], dim=-1
+                )
+                z_fut_targ, _, _ = enc_targ.encode_z_from_u_and_hist(u_fut, h_hist_seq_targ[:, 1:])
+
+                s_boot_1 = enc_targ.build_ctrl_state(u_fut[:, 0], z_fut_targ[:, 0])
+                if cfg.use_scalefree_horizon:
+                    h_end, steps_vec = batch["h_end"], batch["steps_vec"]
+                    age_norm = batch["age_env_steps"] / 30_000.0
+                    if cfg.use_scalefree_quartet:
+                        h_low, h_high = batch["h_low"], batch["h_high"]
+                        s_boot_rest, _ = encode_targ_windows(
+                            torch.cat([h_low["bobs"], h_high["bobs"], h_end["bobs"]], dim=0),
+                            torch.cat([h_low["bact"], h_high["bact"], h_end["bact"]], dim=0),
+                        )
+                        s_boot_all = torch.cat([s_boot_1, s_boot_rest], dim=0)
+                        ab_st, _, _, _ = actor_ema.sample_with_centerline(s_boot_all)
+                        ev_boot = critic_targ.evaluate(s_boot_all, ab_st, val_dist, s_base)
+                        v_1, v_low, v_high, v_end = ev_boot["q_min"].chunk(4, dim=0)
+
+                        y_1 = batch["r_1"] + batch["disc_1"] * v_1
+                        y_low = h_low["r"] + h_low["disc"] * v_low
+                        y_high = h_high["r"] + h_high["disc"] * v_high
+                        y_end = h_end["r"] + h_end["disc"] * v_end
+                        y_all = torch.stack([y_1, y_low, y_high, y_end], dim=1)
+                        p_tgt_spec = val_dist.encode(y_all)
+                        raw_dev_vec = torch.stack([torch.zeros_like(age_norm), h_low["dev"], h_high["dev"], h_end["dev"]], dim=1)
+                        alive_vec = torch.stack([batch["alive_1"], h_low["alive"], h_high["alive"], h_end["alive"]], dim=1)
+                    else:
+                        h_mid = batch["h_mid"]
+                        s_boot_rest, _ = encode_targ_windows(
+                            torch.cat([h_mid["bobs"], h_end["bobs"]], dim=0),
+                            torch.cat([h_mid["bact"], h_end["bact"]], dim=0),
+                        )
+                        s_boot_all = torch.cat([s_boot_1, s_boot_rest], dim=0)
+                        ab_st, _, _, _ = actor_ema.sample_with_centerline(s_boot_all)
+                        ev_boot = critic_targ.evaluate(s_boot_all, ab_st, val_dist, s_base)
+                        v_1, v_mid, v_end = ev_boot["q_min"].chunk(3, dim=0)
+
+                        y_1 = batch["r_1"] + batch["disc_1"] * v_1
+                        y_mid = h_mid["r"] + h_mid["disc"] * v_mid
+                        y_end = h_end["r"] + h_end["disc"] * v_end
+                        y_all = torch.stack([y_1, y_mid, y_end], dim=1)
+                        p_tgt_spec = val_dist.encode(y_all)
+                        raw_dev_vec = torch.stack([torch.zeros_like(age_norm), h_mid["dev"], h_end["dev"]], dim=1)
+                        alive_vec = torch.stack([batch["alive_1"], h_mid["alive"], h_end["alive"]], dim=1)
+                else:
+                    s_boot_rest, _ = encode_targ_windows(
+                        torch.cat([h5["bobs"], h20["bobs"], h50["bobs"]], dim=0),
+                        torch.cat([h5["bact"], h20["bact"], h50["bact"]], dim=0),
+                    )
+                    s_boot_all = torch.cat([s_boot_1, s_boot_rest], dim=0)
+                    ab_st, _, _, _ = actor_ema.sample_with_centerline(s_boot_all)
+                    ev_boot = critic_targ.evaluate(s_boot_all, ab_st, val_dist, s_base)
+                    v_1, v_5, v_20, v_50 = ev_boot["q_min"].chunk(4, dim=0)
+
+                    y_1 = batch["r_1"] + batch["disc_1"] * v_1
+                    y_5 = h5["r"] + h5["disc"] * v_5
+                    y_20 = h20["r"] + h20["disc"] * v_20
+                    y_50 = h50["r"] + h50["disc"] * v_50
+                    y_all = torch.stack([y_1, y_5, y_20, y_50], dim=1)
+                    p_tgt_spec = val_dist.encode(y_all)
+
+                    age_norm = batch["age_env_steps"] / 30_000.0
+                    raw_dev_vec = torch.stack([torch.zeros_like(age_norm), h5["dev"], h20["dev"], h50["dev"]], dim=1)
+                    alive_vec = torch.stack([batch["alive_1"], h5["alive"], h20["alive"], h50["alive"]], dim=1)
+
+            # 1. Module 2 Update: Twin Distributional Critic
+            ev_q0 = critic.evaluate(s_0_ctrl, a_0, val_dist, s_base)
+            with torch.no_grad():
+                raw_var_z_0 = ev_q0["raw_var_z"].detach()
+                sigma_loc = torch.sqrt(raw_var_z_0 + mad_2std_ema.pow(2))
+
+                if cfg.use_scalefree_horizon:
+                    steps_m1 = torch.clamp(steps_vec - 1.0, min=0.0)
+                    step_d_mid = (raw_dev_vec[:, 1] / torch.clamp(steps_m1[:, 1], min=1.0)).mean()
+                    dev_step_ema.mul_(ema_decay).add_((1.0 - ema_decay) * step_d_mid)
+                    mean_step_dev = raw_dev_vec / torch.clamp(steps_m1, min=1.0)
+                    ex_dev_vec = torch.sqrt(steps_m1) * F.relu(mean_step_dev - 1.15 * dev_step_ema)
+                    sig_boot_sq = torch.clamp(
+                        0.05 * torch.clamp(ev_q0["dist_var"].detach(), max=2.0) + 0.60 * ev_q0["ens_var"].detach() + 0.12,
+                        0.12,
+                        1.20,
+                    )
+                    if cfg.use_unified_arc_trust:
+                        w_d = critic.scalefree_unified_weights(
+                            sig_boot_sq,
+                            y_all,
+                            raw_dev_vec,
+                            ex_dev_vec,
+                            batch["pol_arc"],
+                            alive_vec,
+                            steps_vec,
+                            cfg.gamma,
+                            s_base,
+                        )
+                    elif cfg.use_gamma_horizon_arc:
+                        # Unsuppressed scale-free `{1, LogUniform(2, L_gamma), L_gamma}` (`L_gamma = min(L_rem, 1/(1-gamma))`)
+                        # with true cumulative policy parameter rotation `pol_arc` (0 manual horizon ints, 0 timers!)
+                        w_d = critic.scalefree_timerfree_weights(
+                            sig_boot_sq,
+                            y_all,
+                            raw_dev_vec,
+                            ex_dev_vec,
+                            batch["pol_arc"],
+                            alive_vec,
+                            steps_vec,
+                            cfg.gamma,
+                            s_base,
+                        )
+                    else:
+                        mu_ema_0, lstd_ema_0 = actor_ema(s_0_ctrl)
+                        _, mahal_0 = tanh_gaussian_logp_and_mahal(a_0, mu_ema_0, lstd_ema_0)
+                        pol_drift_0 = F.relu(mahal_0 - 0.5)
+                        w_d = critic.scalefree_timerfree_weights(
+                            sig_boot_sq, y_all, raw_dev_vec, ex_dev_vec, pol_drift_0, alive_vec, steps_vec, cfg.gamma, s_base
+                        )
+                elif not cfg.clean_credit_and_scale:
+                    dev_step_ema.mul_(ema_decay).add_((1.0 - ema_decay) * (h5["dev"] / 4.0).mean())
+                    ex_d5 = 2.0 * F.relu(h5["dev"] / 4.0 - 1.15 * dev_step_ema)
+                    ex_d20 = math.sqrt(19.0) * F.relu(h20["dev"] / 19.0 - 1.15 * dev_step_ema)
+                    ex_d50 = 7.0 * F.relu(h50["dev"] / 49.0 - 1.15 * dev_step_ema)
+                    ex_dev_vec = torch.stack([torch.zeros_like(age_norm), ex_d5, ex_d20, ex_d50], dim=1)
+                    sig_boot_sq = torch.clamp(
+                        0.05 * torch.clamp(ev_q0["dist_var"].detach(), max=2.0) + 0.60 * ev_q0["ens_var"].detach() + 0.12,
+                        0.12,
+                        1.20,
+                    )
+                    if cfg.use_timerfree_general:
+                        mu_ema_0, lstd_ema_0 = actor_ema(s_0_ctrl)
+                        _, mahal_0 = tanh_gaussian_logp_and_mahal(a_0, mu_ema_0, lstd_ema_0)
+                        pol_drift_0 = F.relu(mahal_0 - 0.5)
+                        w_d = critic.general_timerfree_weights(
+                            sig_boot_sq,
+                            y_all,
+                            raw_dev_vec,
+                            ex_dev_vec,
+                            pol_drift_0,
+                            alive_vec,
+                            s_base,
+                            gate_mc_on_breakthrough=cfg.use_icl_end2end_history,
+                        )
+                    else:
+                        w_d = critic.legacy_stripped_weights(
+                            sig_boot_sq, y_all, raw_dev_vec, ex_dev_vec, age_norm, alive_vec, s_base
+                        )
+                else:
+                    mu_ema_0, lstd_ema_0 = actor_ema(s_0_ctrl)
+                    _, mahal_0 = tanh_gaussian_logp_and_mahal(a_0, mu_ema_0, lstd_ema_0)
+                    mean_actor_var = torch.clamp((2.0 * lstd_ema_0).exp().mean(), min=cfg.min_expl_std ** 2)
+                    w_d = critic.clean_likelihood_weights(
+                        raw_var_z_0, sigma_loc, y_all, raw_dev_vec, mahal_0, mean_actor_var, alive_vec
+                    )
+
+                p_ctrl_mix = torch.sum(w_d.unsqueeze(-1) * p_tgt_spec, dim=1)
+                y_mix = torch.sum(w_d * y_all, dim=-1)
+                w_mean = w_d.mean(dim=0)
+                w_log_vec = (
+                    torch.cat([w_mean, torch.zeros((4 - w_mean.shape[0],), dtype=w_mean.dtype, device=w_mean.device)], dim=0)
+                    if w_mean.shape[0] < 4
+                    else w_mean[:4]
+                )
+
+            crit_loss = val_dist.ce_from_probs(ev_q0["l1"], p_ctrl_mix) + val_dist.ce_from_probs(ev_q0["l2"], p_ctrl_mix)
+            crit_opt.zero_grad(set_to_none=False)
+            crit_loss.backward()
+            with torch.no_grad():
+                q_pred_mean = ev_q0["q_mean"].detach()
+                if iter_i == cfg.iters_per_update - 1:
+                    c_gn_t = _grad_norm_tensor(crit_params)
+            nn.utils.clip_grad_norm_(crit_params, cfg.max_grad_norm, foreach=use_fe)
+            crit_opt.step()
+            with torch.no_grad():
+                torch._foreach_lerp_(crit_tp_t, crit_p_t, cfg.tau)
+
+            # 2. Module 1 Update: Clean Latent Physics + Detached `v_ctrl` (`0` bloat heads!)
+            kin_loss = (
+                F.smooth_l1_loss(encoder.kin_decoder(z_0_on), torch.cat([o_0, d_0], dim=-1))
+                if encoder.kin_decoder is not None
+                else torch.zeros((), dtype=torch.float32, device=device)
+            )
+            lat_loss = torch.zeros((), dtype=torch.float32, device=device)
+            rew_loss = torch.zeros((), dtype=torch.float32, device=device)
+            cont_loss = torch.zeros((), dtype=torch.float32, device=device)
+            z_curr = z_0_on.unsqueeze(0).expand(M, -1, -1)
+            alive_mask = torch.ones((B,), dtype=torch.float32, device=device)
+            step_norm = 0.0
+            for k in range(K_phys):
+                sw = 0.9 ** k
+                step_norm += sw
+                mask_k = valid_phys[:, k] * alive_mask
+                msum = mask_k.sum() + 1e-6
+                ak_ens = seq_act[:, (W - 1) + k].unsqueeze(0).expand(M, -1, -1)
+                z_next, r_logits, c_logits = encoder.step_physics(z_curr, ak_ens)
+                ce_r = -torch.sum(rew_dist.encode(fut_rew[:, k]).unsqueeze(0) * F.log_softmax(r_logits, dim=-1), dim=-1)
+                rew_loss = rew_loss + sw * (ce_r * mask_k.unsqueeze(0)).sum() / (M * msum)
+                bce_c = F.binary_cross_entropy_with_logits(
+                    c_logits, (1.0 - fut_term[:, k]).unsqueeze(0).expand(M, -1), reduction="none"
+                )
+                cont_loss = cont_loss + sw * (bce_c * mask_k.unsqueeze(0)).sum() / (M * msum)
+                nt_mask = mask_k * (1.0 - fut_term[:, k])
+                nt_sum = nt_mask.sum() + 1e-6
+                sq_lat = (z_next - z_fut_targ[:, k].unsqueeze(0)).pow(2).mean(dim=-1)
+                lat_loss = lat_loss + sw * (sq_lat * nt_mask.unsqueeze(0)).sum() / (M * nt_sum)
+                if encoder.kin_decoder is not None:
+                    kin_k_tgt = torch.cat([o_fut[:, k], d_fut[:, k]], dim=-1).unsqueeze(0).expand(M, -1, -1)
+                    kin_loss = kin_loss + sw * (
+                        F.smooth_l1_loss(encoder.kin_decoder(z_next), kin_k_tgt, reduction="none").mean(dim=-1)
+                        * nt_mask.unsqueeze(0)
+                    ).sum() / (M * nt_sum)
+                z_curr = z_next
+                alive_mask = alive_mask * (1.0 - fut_term[:, k])
+
+            vcl1, vcl2 = encoder.predict_v_ctrl_logits(z_0_on.detach())
+            ce_v_ctrl = val_dist.ce_from_probs(vcl1, p_ctrl_mix) + val_dist.ce_from_probs(vcl2, p_ctrl_mix)
+
+            if encoder.sys_accel_head is not None:
+                m1 = valid_phys[:, 0] * (1.0 - fut_term[:, 0])
+                sys_x = (
+                    torch.cat([c_0_on, u_0.detach(), a_0], dim=-1)
+                    if cfg.use_icl_end2end_history
+                    else torch.cat([c_0_on, o_0.detach(), d_0, a_0], dim=-1)
+                )
+                pred_d1 = encoder.sys_accel_head(sys_x)
+                sys_id_loss = (F.smooth_l1_loss(pred_d1, d_fut[:, 0], reduction="none").mean(dim=-1) * m1).sum() / (
+                    m1.sum() + 1e-6
+                )
+                sys_aux = 0.60 * sys_id_loss + 0.015 * off_diag_corr_loss(c_0_on)
+            else:
+                sys_aux = torch.zeros((), dtype=torch.float32, device=device)
+
+            enc_total_loss = (
+                (1.8 * (kin_loss / (1.0 + step_norm)) if encoder.kin_decoder is not None else 0.0)
+                + sys_aux
+                + 1.5 * (lat_loss / step_norm)
+                + 1.0 * (rew_loss / step_norm)
+                + 0.5 * (cont_loss / step_norm)
+                + 0.5 * ce_v_ctrl
+            )
+            enc_opt.zero_grad(set_to_none=False)
+            enc_total_loss.backward()
+            if iter_i == cfg.iters_per_update - 1:
+                with torch.no_grad():
+                    e_gn_t = _grad_norm_tensor(all_enc_params)
+            nn.utils.clip_grad_norm_(all_enc_params, cfg.max_grad_norm, foreach=use_fe)
+            enc_opt.step()
+            with torch.no_grad():
+                torch._foreach_lerp_(enc_tp_t, enc_p_t, cfg.tau)
+
+            # 3. Module 3 Update: Inverse-Variance Model-Guided Actor
+            for p in frozen_for_actor:
+                p.requires_grad_(False)
+
+            pi_stoch, pi_det, mean_lp, lstd = actor.sample_with_centerline(s_0_ctrl)
+            s_2b = torch.cat([s_0_ctrl, s_0_ctrl], dim=0)
+            a_2b = torch.cat([pi_stoch, pi_det], dim=0)
+            norm_2b = torch.cat([sigma_loc, sigma_loc], dim=0) if cfg.clean_credit_and_scale else s_base
+
+            ev_act_q = critic.evaluate(s_2b, a_2b, val_dist, norm_2b)
+            q_dir_2b = ev_act_q["q_actor"]
+            q_phys_2b, var_phys_2b, dis_2b = eval_mve_rollout(
+                torch.cat([z_0_targ, z_0_targ], dim=0),
+                a_2b,
+                torch.cat([a_prev1_0, a_prev1_0], dim=0),
+                norm_2b,
+            )
+
+            with torch.no_grad():
+                sig_q_sq = ev_act_q["ens_var"].detach() + 2e-4
+                sig_p_sq = var_phys_2b.detach() + 2e-4
+                raw_lam = sig_q_sq / (sig_q_sq + sig_p_sq)
+                lam_2b = raw_lam if cfg.no_pess else torch.clamp(raw_lam, 0.15, 0.65)
+                lam_phys_mean = lam_2b.mean()
+
+            j_2b = (1.0 - lam_2b) * q_dir_2b + lam_2b * q_phys_2b
+            j_stoch, j_det_c = j_2b.chunk(2, dim=0)
+            d_stoch, d_det_c = dis_2b.chunk(2, dim=0)
+            j_combined = 0.75 * j_stoch + 0.25 * j_det_c
+            disagree = 0.75 * d_stoch + 0.25 * d_det_c
+
+            with torch.no_grad():
+                j_d = j_combined.detach()
+                sj, _ = torch.sort(j_d)
+                b_sc = torch.clamp(torch.maximum(sj[idx95] - sj[idx05], 2.0 * j_d.std()), min=0.05)
+                j_med = sj[mid_idx]
+                b_mad_2std = torch.clamp(2.0 * NORMAL_MAD_TO_STD * torch.sort((j_d - j_med).abs()).values[mid_idx], min=0.05)
+                ret_scale_ema.mul_(ema_decay).add_((1.0 - ema_decay) * b_sc)
+                mad_2std_ema.mul_(ema_decay).add_((1.0 - ema_decay) * b_mad_2std)
+                ema_decay.fill_(0.99)
+
+            alpha = log_alpha.exp().detach()
+            if cfg.clean_credit_and_scale:
+                denom = torch.sqrt(raw_var_z_0 + mad_2std_ema.pow(2))
+            elif cfg.use_timerfree_general:
+                denom = torch.clamp(torch.minimum(ret_scale_ema, 4.0 * mad_2std_ema), min=0.05)
+            else:
+                denom = torch.clamp(ret_scale_ema, min=0.05)
+            pess_term = torch.zeros_like(disagree) if cfg.no_pess else (0.15 * disagree)
+
+            if cfg.use_alpha_jump:
+                with torch.no_grad():
+                    ev_det = critic_targ.evaluate(s_0_ctrl, pi_det.detach(), val_dist, s_base)
+                    if cfg.use_unified_arc_trust:
+                        q_thresh_det = ev_det["q_max"] + 0.35 * denom
+                        jump_coeff = torch.clamp(alpha, min=0.025)
+                    elif cfg.use_gamma_horizon_arc:
+                        # 2-sigma_Z threshold (`jump_frac = 0.0` once running!) + strong 0.06 floor-escape impulse when Q ~ 0
+                        q_thresh_det = ev_det["q_max"] + 2.0 * torch.sqrt(ev_det["raw_var_z"] + 1e-6)
+                        jump_coeff = torch.clamp(alpha, min=0.06)
+                    elif cfg.use_icl_end2end_history:
+                        # 2-sigma distributional breakthrough threshold: fires at 100% strength on flat Q=0 plateaus
+                        # (where Var_Z ~ 0), while filtering out ordinary noisy replay fluctuations once running!
+                        q_thresh_det = ev_det["q_max"] + 2.0 * torch.sqrt(ev_det["raw_var_z"] + 1e-6)
+                        jump_coeff = torch.clamp(alpha, min=cfg.init_alpha)
+                    else:
+                        q_thresh_det = ev_det["q_max"]
+                        jump_coeff = alpha
+                    w_adv = F.relu((y_mix - q_thresh_det) / (denom + 1e-6))
+                    jump_frac = (w_adv > 0.0).float().mean()
+                mu_cur, lstd_cur = actor(s_0_ctrl)
+                logp_buf, _ = tanh_gaussian_logp_and_mahal(a_0, mu_cur, lstd_cur)
+                jump_loss = -(jump_coeff * w_adv * logp_buf).mean()
+            else:
+                jump_loss = torch.zeros((), dtype=torch.float32, device=device)
+                jump_frac = torch.zeros((), dtype=torch.float32, device=device)
+
+            actor_loss = -(j_combined / (denom + 1e-6) - pess_term - alpha * mean_lp).mean() + jump_loss
+            actor_opt.zero_grad(set_to_none=False)
+            actor_loss.backward()
+            if iter_i == cfg.iters_per_update - 1:
+                with torch.no_grad():
+                    a_gn_t = _grad_norm_tensor(actor_params)
+            nn.utils.clip_grad_norm_(actor_params, cfg.max_grad_norm, foreach=use_fe)
+            actor_opt.step()
+
+            for p in frozen_for_actor:
+                p.requires_grad_(True)
+            for p in critic_targ.parameters():
+                p.requires_grad_(False)
+            for p in actor_ema.parameters():
+                p.requires_grad_(False)
+            with torch.no_grad():
+                if cfg.track_pol_arc:
+                    diff_sq = torch.zeros((), dtype=torch.float32, device=device)
+                    norm_sq = torch.zeros((), dtype=torch.float32, device=device)
+                    for pa, pe in zip(actor_p_t, actor_ema_p_t):
+                        diff_sq = diff_sq + (pa - pe).pow(2).sum()
+                        norm_sq = norm_sq + pe.pow(2).sum()
+                    cum_pol_travel.add_(cfg.actor_ema_tau * torch.sqrt(diff_sq / (norm_sq + 1e-8)))
+                torch._foreach_lerp_(actor_ema_p_t, actor_p_t, cfg.actor_ema_tau)
+
+            alpha_loss = -(log_alpha * (mean_lp.detach() + targ_ent_per_dim)).mean()
+            alpha_opt.zero_grad(set_to_none=False)
+            alpha_loss.backward()
+            alpha_opt.step()
+            with torch.no_grad():
+                log_alpha.clamp_(math.log(cfg.alpha_min), math.log(cfg.alpha_max))
+
+        with torch.no_grad():
+            diag_buf[0] = crit_loss.detach()
+            diag_buf[1] = jump_frac
+            diag_buf[2] = q_pred_mean.mean()
+            diag_buf[3] = ret_scale_ema
+            diag_buf[4] = lam_phys_mean
+            diag_buf[5:9] = w_log_vec
+            diag_buf[10] = log_alpha.exp().detach().squeeze(0)
+            diag_buf[11] = lstd.detach().mean()
+            diag_buf[12] = c_gn_t
+            diag_buf[13] = e_gn_t
+            diag_buf[14] = a_gn_t
+            diag_buf[15] = mad_2std_ema
+
+    learner_graph: Optional[torch.cuda.CUDAGraph] = None
+
+    def capture_learner_graph() -> torch.cuda.CUDAGraph:
+        for p in crit_params + all_enc_params + actor_params + [log_alpha]:
+            if p.grad is None:
+                p.grad = torch.zeros_like(p)
+        s = torch.cuda.Stream()
+        s.wait_stream(torch.cuda.current_stream())
+        with torch.cuda.stream(s):
+            for _ in range(2):
+                run_learner_cycle()
+        torch.cuda.current_stream().wait_stream(s)
+        g = torch.cuda.CUDAGraph()
+        with torch.cuda.graph(g):
+            run_learner_cycle()
+        return g
+
+    rng = np.random.default_rng(seed * 7919 + 31)
+    if batch_env is not None:
+        obs_np = batch_env.reset(seed=seed * 10_000 + 1).astype(np.float32)
+    else:
+        obs_np = np.stack([env.reset(seed=seed * 10_000 + 1 + i * 997)[0] for i, env in enumerate(envs)], axis=0).astype(np.float32)
+    obs_rms.update(obs_np)
+    sync_rms_to_gpu()
+
+    hist_obs_env = np.repeat(obs_np[:, None, :], W, axis=1)
+    hist_act_env = np.zeros((N_envs, W - 1, act_dim), dtype=np.float32)
+    if (cfg.clean_credit_and_scale or cfg.use_alpha_jump) and N_envs > 1:
+        # Parameter-free log-spaced persistence `tau_i in [1, 16]` (`rho_i = 1 - 1/tau_i`)
+        taus = np.geomspace(1.0, 16.0, N_envs).astype(np.float32)[:, None]
+        ar_rhos = (1.0 - 1.0 / taus).astype(np.float32)
+    else:
+        ar_rhos = np.linspace(cfg.ar1_rho_min, cfg.ar1_rho_max, N_envs, dtype=np.float32)[:, None]
+    ar_innov = np.sqrt(np.maximum(1.0 - ar_rhos * ar_rhos, 0.0)).astype(np.float32)
+    ar1_eps = rng.standard_normal((N_envs, act_dim)).astype(np.float32)
+    t0 = time.perf_counter()
+
+    def do_eval(step_num: int) -> Dict[str, Any]:
+        ev_act = FastCPUPMCCCleanEvalActor(
+            enc_targ, actor_ema, obs_rms, delta_rms, obs_dim, act_dim, W, cfg.obs_clip, cfg.delta_clip
+        )
+        ev = evaluate_policy(task_id, ev_act, num_episodes=cfg.eval_episodes)
+        ev["step"] = int(step_num)
+        ev["wall_time_sec"] = round(time.perf_counter() - t0, 3)
+        ev["w_horizons"] = [round(float(diag_buf[5 + j].item()), 4) for j in range(4)]
+        ev["lam_phys"] = round(float(diag_buf[4].item()), 4)
+        ev["jump_frac"] = round(float(diag_buf[1].item()), 4)
+        if verbose:
+            succ_s = f" succ={ev['success_rate']*100:5.1f}%" if "success_rate" in ev else ""
+            w_s = f"w=[{diag_buf[5]:.2f},{diag_buf[6]:.2f},{diag_buf[7]:.2f},{diag_buf[8]:.2f}]"
+            print(
+                f"[{cfg.algo_name} | {task_id:22s} | s{seed}] step={step_num:7d} "
+                f"IQM={ev['iqm_return']:8.1f} Mean={ev['mean_return']:8.1f}{succ_s} "
+                f"Q={float(diag_buf[2]):6.1f} S={float(diag_buf[15]):5.1f}/{float(diag_buf[3]):5.1f} "
+                f"{w_s} lamP={float(diag_buf[4]):.2f} a={float(diag_buf[10]):.4f} t={ev['wall_time_sec']:5.1f}s",
+                flush=True,
+            )
+        return ev
+
+    checkpoints: List[Dict[str, Any]] = [do_eval(0)]
+    env_steps, nan_count, next_eval = 0, 0, eval_interval
+    collect_rounds = max(1, cfg.update_every_env_steps // N_envs)
+
+    while env_steps < budget_steps:
+        for _ in range(collect_rounds):
+            ar1_eps = ar_rhos * ar1_eps + ar_innov * rng.standard_normal((N_envs, act_dim)).astype(np.float32)
+            if env_steps < eff_warmup:
+                act_np = np.tanh(1.15 * ar1_eps).astype(np.float32)
+                expl_dev_np = np.ones((N_envs,), dtype=np.float32)
+            else:
+                with torch.no_grad():
+                    no8_t = norm_obs_torch(torch.as_tensor(hist_obs_env, dtype=torch.float32, device=device))
+                    nd7_t = norm_delta_torch(
+                        torch.as_tensor(hist_obs_env[:, 1:] - hist_obs_env[:, :-1], dtype=torch.float32, device=device)
+                    )
+                    ha7_t = torch.as_tensor(hist_act_env, dtype=torch.float32, device=device)
+                    s_c, _, _, _ = enc_targ.encode_window(no8_t, nd7_t, ha7_t)
+                    mu_c, lstd_c = actor(s_c)
+                    mu_np = mu_c.cpu().numpy()
+                    det_c = np.tanh(mu_np)
+                    std_c = np.maximum(np.exp(lstd_c.cpu().numpy()), cfg.min_expl_std)
+                    act_np = np.tanh(mu_np + std_c * ar1_eps).astype(np.float32)
+                    expl_dev_np = np.mean(np.square(act_np - det_c), axis=-1).astype(np.float32)
+
+            if batch_env is not None:
+                nobs_np, robs_np, rew_np, term_np, done_np = batch_env.step(act_np)
+                n_done = int(np.sum(done_np))
+                if n_done > 0:
+                    ar1_eps[done_np] = rng.standard_normal((n_done, act_dim)).astype(np.float32)
+            else:
+                nobs_l, robs_l, rew_l, term_l, done_l = [], [], [], [], []
+                for i, env in enumerate(envs):
+                    no_i, r_i, term_i, trunc_i, _ = env.step(act_np[i])
+                    di = bool(term_i or trunc_i)
+                    nobs_l.append(no_i)
+                    rew_l.append(float(r_i))
+                    term_l.append(1.0 if term_i else 0.0)
+                    done_l.append(di)
+                    if di:
+                        robs_l.append(env.reset()[0])
+                        ar1_eps[i] = rng.standard_normal((act_dim,)).astype(np.float32)
+                    else:
+                        robs_l.append(no_i)
+                nobs_np, robs_np = np.stack(nobs_l).astype(np.float32), np.stack(robs_l).astype(np.float32)
+                rew_np = np.asarray(rew_l, dtype=np.float32)
+                term_np = np.asarray(term_l, dtype=np.float32)
+                done_np = np.asarray(done_l, dtype=bool)
+
+            if np.any(~done_np):
+                delta_rms.update(nobs_np[~done_np] - obs_np[~done_np])
+            obs_rms.update(robs_np)
+            sync_rms_to_gpu()
+            if cfg.track_pol_arc:
+                born_travel_buf[:, buffer.ptr].fill_(cum_pol_travel)
+            buffer.add_step_batch(obs_np, act_np, rew_np, nobs_np, term_np, done_np, expl_dev_np)
+
+            hist_act_env[:, :-1] = hist_act_env[:, 1:]
+            hist_act_env[:, -1] = act_np
+            hist_obs_env[:, :-1] = hist_obs_env[:, 1:]
+            hist_obs_env[:, -1] = robs_np
+            for i in range(N_envs):
+                if done_np[i]:
+                    hist_obs_env[i] = robs_np[i][None, :]
+                    hist_act_env[i].fill(0.0)
+            obs_np = robs_np
+            env_steps += N_envs
+
+        if env_steps >= eff_warmup:
+            if not use_graph:
+                run_learner_cycle()
+            elif learner_graph is None:
+                learner_graph = capture_learner_graph()
+            else:
+                learner_graph.replay()
+            if torch.isnan(diag_buf).any():
+                nan_count += 1
+
+        while next_eval <= budget_steps and env_steps >= next_eval:
+            checkpoints.append(do_eval(next_eval))
+            next_eval += eval_interval
+        if env_steps >= budget_steps and checkpoints[-1]["step"] != budget_steps:
+            checkpoints.append(do_eval(budget_steps))
+
+    if batch_env is not None:
+        batch_env.close()
+    else:
+        for env in envs:
+            env.close()
+
+    extra = {
+        "arm": cfg.arm,
+        "nan_count": int(nan_count),
+        "steps_per_sec": round(budget_steps / max(time.perf_counter() - t0, 1e-6), 1),
+        "final_ret_scale": round(float(ret_scale_ema.item()), 4),
+        "final_mad_2std_scale": round(float(mad_2std_ema.item()), 4),
+        "final_lam_phys": round(float(diag_buf[4].item()), 4),
+        "final_jump_frac": round(float(diag_buf[1].item()), 4),
+        "final_w_horizons": [round(float(diag_buf[5 + j].item()), 4) for j in range(4)],
+        "final_alpha": round(float(diag_buf[10].item()), 5),
+        "final_log_std": round(float(diag_buf[11].item()), 4),
+        "critic_grad_norm": round(float(diag_buf[12].item()), 4),
+        "encoder_grad_norm": round(float(diag_buf[13].item()), 4),
+        "actor_grad_norm": round(float(diag_buf[14].item()), 4),
+    }
+    if save_result:
+        save_run_result(cfg.algo_name, task_id, seed, checkpoints, asdict(cfg), extra_metrics=extra, results_root=results_root)
+    return {"checkpoints": checkpoints, "extra_metrics": extra}
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--task", type=str, default="humanoid")
+    ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--arm", type=str, default="c3_clean_3step", choices=VALID_CLEAN_ARMS)
+    ap.add_argument("--algo-name", type=str, default="pmcc_clean")
+    ap.add_argument("--budget", type=int, default=None)
+    ap.add_argument("--eval-interval", type=int, default=None)
+    ap.add_argument("--batch-size", type=int, default=512)
+    ap.add_argument("--num-envs", type=int, default=8)
+    ap.add_argument("--utd", type=float, default=0.125)
+    ap.add_argument("--results-dir", type=str, default=None)
+    ap.add_argument("--no-save", action="store_true")
+    args = ap.parse_args()
+
+    if args.task not in TASK_SPECS:
+        from src.eval.external_robotics_generalization import register_external_runtime_hooks
+
+        register_external_runtime_hooks()
+
+    upd_every = max(args.num_envs, 16)
+    iters = max(1, int(round(upd_every * args.utd)))
+    cfg = PMCCCleanConfig(
+        algo_name=args.algo_name,
+        arm=args.arm,
+        batch_size=args.batch_size,
+        num_envs=args.num_envs,
+        update_every_env_steps=upd_every,
+        iters_per_update=iters,
+    )
+    r_root = Path(args.results_dir) if args.results_dir is not None else RESULTS_ROOT
+    train_pmcc_clean(
+        task_id=args.task,
+        seed=args.seed,
+        cfg=cfg,
+        max_steps_override=args.budget,
+        eval_interval_override=args.eval_interval,
+        save_result=not args.no_save,
+        results_root=r_root,
+    )
+
+
+if __name__ == "__main__":
+    main()
