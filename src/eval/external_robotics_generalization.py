@@ -37,6 +37,23 @@ from src.eval import protocol
 ROOT = Path("/data/jiefeng/agent-exploration/rl")
 EXT_RESULTS_ROOT = protocol.RESULTS_ROOT / "external_robotics"
 
+EXTERNAL_4_TASKS = (
+    "ms3_pick_cube",
+    "ms3_stack_cube",
+    "ms3_peg_insert_side",
+    "adroit_hand_door",
+)
+
+HELDOUT_2026_HARD_TASKS = (
+    "ms3_unitree_g1_place_apple",
+    "ms3_unitree_g1_transport_box",
+    "ms3_push_t",
+    "ms3_pull_cube_tool",
+    "adroit_hand_pen",
+    "dmc_dog_run",
+    "dmc_humanoid_run",
+)
+
 EXTERNAL_SPECS: Dict[str, TaskSpec] = {
     "ms3_pick_cube": TaskSpec(
         task_id="ms3_pick_cube",
@@ -69,6 +86,62 @@ EXTERNAL_SPECS: Dict[str, TaskSpec] = {
         budget_steps=150_000,
         eval_interval=30_000,
         max_episode_steps=200,
+    ),
+    "ms3_unitree_g1_place_apple": TaskSpec(
+        task_id="ms3_unitree_g1_place_apple",
+        regime="HeldOut2026_UnitreeG1_WholeBodyManip",
+        description="ManiSkill3 UnitreeG1PlaceAppleInBowl-v1 (25-DoF Unitree G1 humanoid + dexterous hand apple-in-bowl, 74D / 25D, 100 steps/ep)",
+        budget_steps=2_000_000,
+        eval_interval=250_000,
+        max_episode_steps=100,
+    ),
+    "ms3_unitree_g1_transport_box": TaskSpec(
+        task_id="ms3_unitree_g1_transport_box",
+        regime="HeldOut2026_UnitreeG1_BimanualBox",
+        description="ManiSkill3 UnitreeG1TransportBox-v1 (25-DoF Unitree G1 whole-body bimanual box transport, 77D / 25D, 100 steps/ep)",
+        budget_steps=2_000_000,
+        eval_interval=250_000,
+        max_episode_steps=100,
+    ),
+    "ms3_push_t": TaskSpec(
+        task_id="ms3_push_t",
+        regime="HeldOut2026_NonPrehensile_PushT",
+        description="ManiSkill3 PushT-v1 (NVIDIA PhysX 5 non-prehensile planar T-block pose alignment, 31D / 6D, 100 steps/ep)",
+        budget_steps=2_000_000,
+        eval_interval=250_000,
+        max_episode_steps=100,
+    ),
+    "ms3_pull_cube_tool": TaskSpec(
+        task_id="ms3_pull_cube_tool",
+        regime="HeldOut2026_MultiStage_ToolUse",
+        description="ManiSkill3 PullCubeTool-v1 (NVIDIA PhysX 5 multi-stage L-hook tool pickup + out-of-reach object pull, 39D / 7D, 100 steps/ep)",
+        budget_steps=2_000_000,
+        eval_interval=250_000,
+        max_episode_steps=100,
+    ),
+    "adroit_hand_pen": TaskSpec(
+        task_id="adroit_hand_pen",
+        regime="HeldOut2026_Dexterous_24DoF_InHandPen",
+        description="Gymnasium-Robotics AdroitHandPen-v1 (24-DoF 5-Finger Shadow Hand in-hand 3D pen orientation, 45D / 24D, 200 steps/ep)",
+        budget_steps=2_000_000,
+        eval_interval=250_000,
+        max_episode_steps=200,
+    ),
+    "dmc_dog_run": TaskSpec(
+        task_id="dmc_dog_run",
+        regime="HeldOut2026_DMCHard_38DoF_DogRun",
+        description="DMControl dog/run (38-DoF Pharaoh Hound 223D obs / 38D act high-speed bounding gait, 1000 steps/ep)",
+        budget_steps=1_000_000,
+        eval_interval=100_000,
+        max_episode_steps=1000,
+    ),
+    "dmc_humanoid_run": TaskSpec(
+        task_id="dmc_humanoid_run",
+        regime="HeldOut2026_DMCHard_21DoF_HumanoidRun",
+        description="DMControl humanoid/run (21-DoF Humanoid 67D obs / 21D act flight-phase sprinting gait, 1000 steps/ep)",
+        budget_steps=1_000_000,
+        eval_interval=100_000,
+        max_episode_steps=1000,
     ),
 }
 
@@ -124,14 +197,35 @@ def make_external_or_suite_env(task_id: str, seed: int = 0) -> gym.Env:
         from mani_skill.utils.wrappers.gymnasium import CPUGymWrapper
 
         ms_map = {
-            "ms3_pick_cube": "PickCube-v1",
-            "ms3_stack_cube": "StackCube-v1",
-            "ms3_peg_insert_side": "PegInsertionSide-v1",
+            "ms3_pick_cube": ("PickCube-v1", "pd_ee_delta_pose"),
+            "ms3_stack_cube": ("StackCube-v1", "pd_ee_delta_pose"),
+            "ms3_peg_insert_side": ("PegInsertionSide-v1", "pd_ee_delta_pose"),
+            "ms3_unitree_g1_place_apple": ("UnitreeG1PlaceAppleInBowl-v1", None),
+            "ms3_unitree_g1_transport_box": ("UnitreeG1TransportBox-v1", None),
+            "ms3_push_t": ("PushT-v1", "pd_ee_delta_pose"),
+            "ms3_pull_cube_tool": ("PullCubeTool-v1", "pd_ee_delta_pose"),
         }
-        raw = gym.make(ms_map[task_id], obs_mode="state", control_mode="pd_ee_delta_pose")
+        eid, cm = ms_map[task_id]
+        kw: Dict[str, Any] = {"obs_mode": "state"}
+        if cm is not None:
+            kw["control_mode"] = cm
+        raw = gym.make(eid, **kw)
         # Official ManiSkill3 continuous-RL wrapper: ignore early termination so fast goal hold accumulates full reward
         cpu_env = CPUGymWrapper(raw, ignore_terminations=True, record_metrics=False)
         return CanonicalExternalRoboticsWrapper(cpu_env, seed=seed)
+
+    if task_id == "adroit_hand_pen":
+        import gymnasium_robotics
+
+        gym.register_envs(gymnasium_robotics)
+        raw = gym.make("AdroitHandPen-v1")
+        return CanonicalExternalRoboticsWrapper(raw, seed=seed)
+
+    if task_id == "dmc_dog_run":
+        return suite.DMControlGymWrapper("dog", "run", seed=seed)
+
+    if task_id == "dmc_humanoid_run":
+        return suite.DMControlGymWrapper("humanoid", "run", seed=seed)
 
     if task_id == "adroit_hand_door":
         import gymnasium_robotics

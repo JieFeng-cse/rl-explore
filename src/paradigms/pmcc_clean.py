@@ -129,7 +129,7 @@ VALID_CLEAN_ARMS = (
     "y3_no_mve_rollout",
     "y4_no_curiosity",
     "y5_1step_bellman",
-    # Unified PMCC-Final Candidate (`v7_pmcc_final`: Attenuated-Stem Latent-Physics + Value-Grounded Rep + Goldilocks Multi-Horizon Quartet) & Complete 6-Factor Wave-3 Knockouts (`z1..z6`):
+    # Unified PMCC-Final Candidate (`v7_pmcc_final`: Attenuated-Stem Latent-Physics + Value-Grounded Rep + Goldilocks Multi-Horizon Quartet) & Complete Wave-3 Knockouts + Empirical-Compromise Checks (`z1..z10`):
     "v7_pmcc_final",
     "z1_no_sys_id",
     "z2_no_v_rep",
@@ -137,6 +137,10 @@ VALID_CLEAN_ARMS = (
     "z4_no_mve_rollout",
     "z5_no_curiosity",
     "z6_1step_bellman",
+    "z7_no_stem_damp",
+    "z8_detach_sys_stem",
+    "z9_paramfree_boot_var",
+    "z10_zero_boot_floor",
 )
 
 
@@ -258,6 +262,10 @@ class PMCCCleanConfig:
             "z4_no_mve_rollout",
             "z5_no_curiosity",
             "z6_1step_bellman",
+            "z7_no_stem_damp",
+            "z8_detach_sys_stem",
+            "z9_paramfree_boot_var",
+            "z10_zero_boot_floor",
         )
 
     @property
@@ -733,11 +741,12 @@ class CleanStationarySplitEncoder(nn.Module):
     def encode_z_from_u_and_hist(
         self, u: torch.Tensor, h_hist: torch.Tensor
     ) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-        h_sys = (
-            scale_grad(h_hist, self.sys_stem_grad_scale)
-            if (self.training and self.sys_stem_grad_scale < 1.0 and h_hist.requires_grad)
-            else h_hist
-        )
+        if self.sys_stem_grad_scale <= 0.0:
+            h_sys = h_hist.detach()
+        elif self.training and self.sys_stem_grad_scale < 1.0 and h_hist.requires_grad:
+            h_sys = scale_grad(h_hist, self.sys_stem_grad_scale)
+        else:
+            h_sys = h_hist
         c_sys = sphere_norm_fixed(self.sys_proj(h_sys), self.sys_radius)
         h_in = h_hist if self.icl_end2end_history else h_hist.detach()
         z_mh = sphere_norm_fixed(self.enc_proj(self.enc_trunk(torch.cat([u, h_in], dim=-1))), self.mh_radius)
@@ -1292,6 +1301,7 @@ class CleanMultiHorizonCritic(nn.Module):
         gamma: float,
         s_reg: torch.Tensor,
         use_crash_asym: bool = True,
+        paramfree_eps: bool = False,
     ) -> torch.Tensor:
         """
         Bellman-First Multi-Horizon Breakthrough Precision (`v6_bellman_breakthrough`):
@@ -1351,6 +1361,7 @@ class CleanMultiHorizonCritic(nn.Module):
         gamma: float,
         s_reg: torch.Tensor,
         use_crash_asym: bool = True,
+        paramfree_eps: bool = False,
     ) -> torch.Tensor:
         """
         Goldilocks Balanced Multi-Horizon Breakthrough Precision (`v7_pmcc_final`):
@@ -1391,7 +1402,8 @@ class CleanMultiHorizonCritic(nn.Module):
         )
         subopt_err = torch.where(alive_vec > 0.5, alive_subopt, crash_subopt)
 
-        inv_err = 1.0 / (boot_err + subopt_err + pos_lag_sq + 0.08)
+        eps_reg = (1.0 / float(max(self.num_bins, 1))) if paramfree_eps else 0.08
+        inv_err = 1.0 / (boot_err + subopt_err + pos_lag_sq + eps_reg)
         return inv_err / torch.sum(inv_err, dim=-1, keepdim=True)
 
 
@@ -1731,7 +1743,11 @@ def train_pmcc_clean(
         ensemble_size=M,
         num_blocks=cfg.num_blocks,
         num_bins=cfg.num_bins,
-        sys_stem_grad_scale=(0.25 if cfg._is_v7_family else 1.0),
+        sys_stem_grad_scale=(
+            1.0
+            if (not cfg._is_v7_family or cfg.arm == "z7_no_stem_damp")
+            else (0.0 if cfg.arm == "z8_detach_sys_stem" else 0.25)
+        ),
     ).to(device)
     enc_targ = copy.deepcopy(encoder).to(device).requires_grad_(False)
     s_dim = encoder.ctrl_dim
@@ -2068,13 +2084,23 @@ def train_pmcc_clean(
                     mean_step_dev = raw_dev_vec / torch.clamp(steps_m1, min=1.0)
                     ex_dev_vec = torch.sqrt(steps_m1) * F.relu(mean_step_dev - 1.15 * dev_step_ema)
                     if cfg._is_v7_family:
-                        sig_boot_sq = torch.clamp(
-                            0.05 * torch.clamp(ev_q0["dist_var"].detach(), max=2.0)
-                            + 0.65 * ev_q0["ens_var"].detach()
-                            + 0.08,
-                            0.08,
-                            1.20,
-                        )
+                        if cfg.arm == "z9_paramfree_boot_var":
+                            sig_boot_sq = raw_var_z_0 / (sigma_loc.pow(2) + 1e-6)
+                        elif cfg.arm == "z10_zero_boot_floor":
+                            sig_boot_sq = torch.clamp(
+                                0.05 * torch.clamp(ev_q0["dist_var"].detach(), max=2.0)
+                                + 0.65 * ev_q0["ens_var"].detach(),
+                                0.01,
+                                1.20,
+                            )
+                        else:
+                            sig_boot_sq = torch.clamp(
+                                0.05 * torch.clamp(ev_q0["dist_var"].detach(), max=2.0)
+                                + 0.65 * ev_q0["ens_var"].detach()
+                                + 0.08,
+                                0.08,
+                                1.20,
+                            )
                     elif cfg._is_v6_family:
                         sig_boot_sq = torch.clamp(
                             0.04 * torch.clamp(ev_q0["dist_var"].detach(), max=2.0) + 0.80 * ev_q0["ens_var"].detach(),
@@ -2109,6 +2135,7 @@ def train_pmcc_clean(
                                 cfg.gamma,
                                 s_base,
                                 use_crash_asym=(cfg.arm != "z3_no_crash_asym"),
+                                paramfree_eps=(cfg.arm == "z9_paramfree_boot_var"),
                             )
                     elif cfg._is_v6_family:
                         if cfg.arm == "y5_1step_bellman":

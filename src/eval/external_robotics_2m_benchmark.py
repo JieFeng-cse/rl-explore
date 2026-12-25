@@ -63,17 +63,23 @@ class StandardizedGPUBatchEnv:
             from mani_skill.vector.wrappers.gymnasium import ManiSkillVectorEnv
 
             ms_map = {
-                "ms3_pick_cube": "PickCube-v1",
-                "ms3_stack_cube": "StackCube-v1",
-                "ms3_peg_insert_side": "PegInsertionSide-v1",
+                "ms3_pick_cube": ("PickCube-v1", "pd_ee_delta_pose"),
+                "ms3_stack_cube": ("StackCube-v1", "pd_ee_delta_pose"),
+                "ms3_peg_insert_side": ("PegInsertionSide-v1", "pd_ee_delta_pose"),
+                "ms3_unitree_g1_place_apple": ("UnitreeG1PlaceAppleInBowl-v1", None),
+                "ms3_unitree_g1_transport_box": ("UnitreeG1TransportBox-v1", None),
+                "ms3_push_t": ("PushT-v1", "pd_ee_delta_pose"),
+                "ms3_pull_cube_tool": ("PullCubeTool-v1", "pd_ee_delta_pose"),
             }
-            raw = gym.make(
-                ms_map[task_id],
-                num_envs=self.num_envs,
-                obs_mode="state",
-                control_mode="pd_ee_delta_pose",
-                sim_backend="gpu",
-            )
+            eid, cm = ms_map[task_id]
+            kw_ms: Dict[str, Any] = {
+                "num_envs": self.num_envs,
+                "obs_mode": "state",
+                "sim_backend": "gpu",
+            }
+            if cm is not None:
+                kw_ms["control_mode"] = cm
+            raw = gym.make(eid, **kw_ms)
             self._venv = ManiSkillVectorEnv(raw, auto_reset=True, ignore_terminations=True, record_metrics=False)
             self.single_observation_space = gym.spaces.Box(
                 low=-np.inf, high=np.inf, shape=(int(np.prod(self._venv.single_observation_space.shape)),), dtype=np.float32
@@ -180,10 +186,17 @@ class PPOCompatibleGPUVecEnv:
         self._b.close()
 
 
-def run_2m_worker(algo: str, task: str, seed: int, budget: int = 2_000_000, eval_interval: int = 250_000) -> None:
+def run_2m_worker(
+    algo: str,
+    task: str,
+    seed: int,
+    budget: int = 2_000_000,
+    eval_interval: int = 250_000,
+    results_root: Path = EXT_2M_ROOT,
+) -> None:
     register_external_runtime_hooks()
-    EXT_2M_ROOT.mkdir(parents=True, exist_ok=True)
-    n_envs = 128 if task.startswith("ms3_") else 32
+    results_root.mkdir(parents=True, exist_ok=True)
+    n_envs = 128 if task.startswith("ms3_") else (32 if task.startswith("adroit_") else 16)
 
     if algo == "pmcc_u_2m":
         from src.paradigms.pmcc_unified import PMCCUnifiedConfig, train_pmcc_unified
@@ -204,7 +217,33 @@ def run_2m_worker(algo: str, task: str, seed: int, budget: int = 2_000_000, eval
             cfg=cfg,
             max_steps_override=budget,
             eval_interval_override=eval_interval,
-            results_root=EXT_2M_ROOT,
+            results_root=results_root,
+            verbose=True,
+            batch_env=b_env,
+        )
+    elif algo in ("pmcc_v7_2m", "pmcc_z9_paramfree_2m"):
+        from src.paradigms.pmcc_clean import PMCCCleanConfig, train_pmcc_clean
+
+        arm_name = "v7_pmcc_final" if algo == "pmcc_v7_2m" else "z9_paramfree_boot_var"
+        b_env = StandardizedGPUBatchEnv(task, num_envs=n_envs, base_seed=seed * 10_000 + 1)
+        utd_v = 0.25 if task.startswith("adroit_") else 0.125
+        upd_ev = max(n_envs, 16)
+        cfg = PMCCCleanConfig(
+            algo_name=algo,
+            arm=arm_name,
+            batch_size=512,
+            num_envs=n_envs,
+            update_every_env_steps=upd_ev,
+            iters_per_update=max(1, int(round(upd_ev * utd_v))),
+            recent_window_per_env=max(250, min(3_000, 32_000 // max(n_envs, 1))),
+        )
+        train_pmcc_clean(
+            task_id=task,
+            seed=seed,
+            cfg=cfg,
+            max_steps_override=budget,
+            eval_interval_override=eval_interval,
+            results_root=results_root,
             verbose=True,
             batch_env=b_env,
         )
@@ -221,7 +260,7 @@ def run_2m_worker(algo: str, task: str, seed: int, budget: int = 2_000_000, eval
             cfg=cfg,
             budget_override=budget,
             eval_interval_override=eval_interval,
-            results_root=EXT_2M_ROOT,
+            results_root=results_root,
             verbose=True,
             batch_env=b_env,
         )
@@ -242,7 +281,7 @@ def run_2m_worker(algo: str, task: str, seed: int, budget: int = 2_000_000, eval
             device="cuda",
             budget_override=budget,
             eval_interval_override=eval_interval,
-            results_root=EXT_2M_ROOT,
+            results_root=results_root,
             verbose=True,
             cfg=p_cfg,
         )
@@ -393,32 +432,44 @@ if __name__ == "__main__":
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--budget", type=int, default=2_000_000)
     ap.add_argument("--eval-interval", type=int, default=250_000)
-    ap.add_argument("--gpus", type=str, default="0,1,2,3,4,5,6,7")
+    ap.add_argument("--gpus", type=str, default="0,1,2,3,7")
+    ap.add_argument("--tasks", type=str, default=None)
+    ap.add_argument("--algos", type=str, default=None)
+    ap.add_argument("--seeds", type=str, default="0,1")
+    ap.add_argument("--slots-per-gpu", type=int, default=3)
+    ap.add_argument("--results-dir", type=str, default=None)
     args = ap.parse_args()
 
-    tasks_all = list(EXTERNAL_SPECS.keys())
-    algos_all = [
-        "ppo_gae_2m",
-        "simbav2_sac_2m",
-        "pmcc_u_2m",
-        "pmcc_c7_icl_2m",
-        "pmcc_c8_scalefree_2m",
-        "pmcc_c10_scalefree_gamma_2m",
-        "pmcc_clean_2m",
-    ]
+    res_root = Path(args.results_dir) if args.results_dir else EXT_2M_ROOT
+    EXT_2M_ROOT = res_root  # type: ignore[misc]
+    tasks_all = [x.strip() for x in args.tasks.split(",") if x.strip()] if args.tasks else list(EXTERNAL_SPECS.keys())
+    algos_all = (
+        [x.strip() for x in args.algos.split(",") if x.strip()]
+        if args.algos
+        else [
+            "ppo_gae_2m",
+            "simbav2_sac_2m",
+            "pmcc_u_2m",
+            "pmcc_v7_2m",
+            "pmcc_z9_paramfree_2m",
+        ]
+    )
+    seed_list = [int(x.strip()) for x in args.seeds.split(",") if x.strip()]
     gpu_list = [int(x) for x in args.gpus.split(",") if x.strip()]
 
     if args.mode == "worker":
-        run_2m_worker(args.algo, args.task, args.seed, args.budget, args.eval_interval)
+        eff_bud = EXTERNAL_SPECS[args.task].budget_steps if (args.task in ("dmc_dog_run", "dmc_humanoid_run") and args.budget == 2_000_000) else args.budget
+        eff_ev = EXTERNAL_SPECS[args.task].eval_interval if (args.task in ("dmc_dog_run", "dmc_humanoid_run") and args.eval_interval == 250_000) else args.eval_interval
+        run_2m_worker(args.algo, args.task, args.seed, eff_bud, eff_ev, results_root=res_root)
     elif args.mode == "summarize":
-        summarize_2m_suite(tasks_all, algos_all, [0, 1])
+        summarize_2m_suite(tasks_all, algos_all, seed_list)
     else:
         launch_2m_suite(
             tasks=tasks_all,
             algos=algos_all,
-            seeds=[0, 1],
+            seeds=seed_list,
             gpus=gpu_list,
-            slots_per_gpu=3,
+            slots_per_gpu=args.slots_per_gpu,
             budget=args.budget,
             eval_interval=args.eval_interval,
         )

@@ -88,11 +88,11 @@ def inspect_external_workers(exclude_pids: set[int]) -> tuple[Dict[int, int], in
             if gpu_id is not None and 0 <= gpu_id < 8:
                 cost = 2 if t_name.startswith("ms3_") else 1
                 ext_slots[gpu_id] += cost
-                if t_name == "adroit_hand_door":
+                if t_name.startswith("adroit_"):
                     ext_adroit += 1
                 elif t_name.startswith("ms3_"):
                     ext_ms3_gpus.add(gpu_id)
-                elif t_name in TASK_SPECS:
+                elif t_name in TASK_SPECS or t_name.startswith("dmc_"):
                     ext_canon_gpus.add(gpu_id)
         except Exception:
             continue
@@ -149,7 +149,8 @@ def run_worker(args: argparse.Namespace) -> None:
         from src.eval.external_robotics_generalization import register_external_runtime_hooks
 
         register_external_runtime_hooks()
-        benv = StandardizedGPUBatchEnv(args.task, num_envs=args.num_envs, base_seed=args.seed * 10_000 + 1)
+        if args.task.startswith("ms3_") or args.task.startswith("adroit_"):
+            benv = StandardizedGPUBatchEnv(args.task, num_envs=args.num_envs, base_seed=args.seed * 10_000 + 1)
 
     upd_every = args.iters_override if args.iters_override < 0 else max(args.num_envs, 16)
     if args.mode == "expand_bigbatch":
@@ -180,6 +181,10 @@ def run_worker(args: argparse.Namespace) -> None:
         "z4_no_mve_rollout",
         "z5_no_curiosity",
         "z6_1step_bellman",
+        "z7_no_stem_damp",
+        "z8_detach_sys_stem",
+        "z9_paramfree_boot_var",
+        "z10_zero_boot_floor",
     ):
         rec_win = max(250, min(3_000, 32_000 // max(args.num_envs, 1)))
     else:
@@ -233,6 +238,7 @@ def main() -> None:
             "evolve_v5_wave3",
             "evolve_v6_wave3",
             "evolve_v7_wave3",
+            "heldout_2026_hard",
         ),
     )
     ap.add_argument("--wait-for-current", action="store_true")
@@ -526,6 +532,27 @@ def main() -> None:
                     jobs.append((arm, ext_t, s, 2_000_000, 250_000, n_e, utd_e, args.batch_size, cost_e))
         tasks = canon_order + ext_order
         summary_out = root / "results" / "pmcc_rep_val_v123_summary.json"
+    elif args.mode == "heldout_2026_hard":
+        from src.eval.external_robotics_generalization import EXTERNAL_SPECS, HELDOUT_2026_HARD_TASKS
+
+        default_arms = ["v7_pmcc_final", "z9_paramfree_boot_var", "z8_detach_sys_stem"]
+        arms = [x.strip() for x in args.arms.split(",") if x.strip()] if args.arms else default_arms
+        tasks = list(HELDOUT_2026_HARD_TASKS)
+        seeds = [0, 1, 2]
+        for arm in arms:
+            for ht in tasks:
+                sp = EXTERNAL_SPECS[ht]
+                if ht.startswith("ms3_"):
+                    jobs.append((arm, ht, 0, int(sp.budget_steps), int(sp.eval_interval), 128, 0.125, args.batch_size, 2))
+                    jobs.append((arm, ht, 1, int(sp.budget_steps), int(sp.eval_interval), 128, 0.125, args.batch_size, 2))
+                    jobs.append((arm, ht, 2, int(sp.budget_steps), int(sp.eval_interval), 128, 0.125, args.batch_size, 2))
+                elif ht.startswith("adroit_"):
+                    for s in seeds:
+                        jobs.append((arm, ht, s, int(sp.budget_steps), int(sp.eval_interval), 32, 0.25, args.batch_size, 1))
+                else:
+                    for s in seeds:
+                        jobs.append((arm, ht, s, int(sp.budget_steps), int(sp.eval_interval), 8, 0.125, args.batch_size, 1))
+        summary_out = root / "results" / "pmcc_heldout_2026_hard_summary.json"
     elif args.mode in ("extreme_c14_full", "evolve_c17_bptt", "evolve_c18_clean_fp", "evolve_v4_wave3", "evolve_v5_wave3", "evolve_v6_wave3", "evolve_v7_wave3"):
         if args.mode == "evolve_v7_wave3":
             main_arm = "v7_pmcc_final"
@@ -537,6 +564,10 @@ def main() -> None:
                 "z4_no_mve_rollout",
                 "z5_no_curiosity",
                 "z6_1step_bellman",
+                "z7_no_stem_damp",
+                "z8_detach_sys_stem",
+                "z9_paramfree_boot_var",
+                "z10_zero_boot_floor",
             ]
         elif args.mode == "evolve_v6_wave3":
             main_arm = "v6_bellman_breakthrough"
@@ -738,10 +769,10 @@ def main() -> None:
         launched_any = True
         while pending and launched_any:
             launched_any = False
-            is_split_mode = args.mode in ("extreme_c14_full", "evolve_c17_bptt", "evolve_c18_clean_fp", "evolve_rep_val_v123", "evolve_v4_wave3", "evolve_v5_wave3", "evolve_v6_wave3", "evolve_v7_wave3")
+            is_split_mode = args.mode in ("extreme_c14_full", "evolve_c17_bptt", "evolve_c18_clean_fp", "evolve_rep_val_v123", "evolve_v4_wave3", "evolve_v5_wave3", "evolve_v6_wave3", "evolve_v7_wave3", "heldout_2026_hard")
             if is_split_mode and len(avail_gpus) >= 4:
-                has_pending_canon = any(j[1] in TASK_SPECS for j in pending)
-                has_active_canon = any(x[2][1] in TASK_SPECS for g in avail_gpus for x in active_By_gpu[g]) or bool(
+                has_pending_canon = any((j[1] in TASK_SPECS or j[1].startswith("dmc_")) for j in pending)
+                has_active_canon = any((x[2][1] in TASK_SPECS or x[2][1].startswith("dmc_")) for g in avail_gpus for x in active_By_gpu[g]) or bool(
                     ext_canon_gpus & set(avail_gpus)
                 )
                 physx_gpus = set(avail_gpus[-2:]) if (has_pending_canon or has_active_canon) else set(avail_gpus)
@@ -750,12 +781,12 @@ def main() -> None:
                 physx_gpus = set(avail_gpus)
                 canon_gpus = set(avail_gpus)
 
-            active_adroit = ext_adroit + sum(1 for g in avail_gpus for x in active_By_gpu[g] if x[2][1] == "adroit_hand_door")
+            active_adroit = ext_adroit + sum(1 for g in avail_gpus for x in active_By_gpu[g] if x[2][1].startswith("adroit_"))
             has_pending_ms3 = any(j[1].startswith("ms3_") for j in pending)
             picked_idx, best_g = None, None
             for idx_p, jb_cand in enumerate(pending):
                 c_task, c_cost = jb_cand[1], jb_cand[8]
-                if c_task == "adroit_hand_door" and active_adroit >= 3:
+                if c_task.startswith("adroit_") and active_adroit >= 3:
                     continue
                 is_ms3 = c_task.startswith("ms3_")
                 cand_gpus = sorted(physx_gpus) if is_ms3 else sorted(canon_gpus)
@@ -766,12 +797,12 @@ def main() -> None:
                 best_load = 999999
                 chosen_g = None
                 for g in cand_gpus:
-                    if is_ms3 and is_split_mode and ((g in ext_canon_gpus) or any(x[2][1] in TASK_SPECS for x in active_By_gpu[g])):
+                    if is_ms3 and is_split_mode and ((g in ext_canon_gpus) or any((x[2][1] in TASK_SPECS or x[2][1].startswith("dmc_")) for x in active_By_gpu[g])):
                         continue
                     used = ext_slots.get(g, 0) + sum(x[2][8] for x in active_By_gpu[g])
                     gpu_cap = (
                         (args.slots_per_gpu + 6)
-                        if (is_ms3 and g in physx_gpus and args.mode in ("evolve_c17_bptt", "evolve_c18_clean_fp", "evolve_rep_val_v123", "evolve_v4_wave3", "evolve_v5_wave3", "evolve_v6_wave3", "evolve_v7_wave3"))
+                        if (is_ms3 and g in physx_gpus and args.mode in ("evolve_c17_bptt", "evolve_c18_clean_fp", "evolve_rep_val_v123", "evolve_v4_wave3", "evolve_v5_wave3", "evolve_v6_wave3", "evolve_v7_wave3", "heldout_2026_hard"))
                         else args.slots_per_gpu
                     )
                     if used + c_cost <= gpu_cap and used < best_load:

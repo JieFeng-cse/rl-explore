@@ -1,7 +1,7 @@
 # All User Prompts — RL Exploration & PMCC Evolution
 
 - **Conversation ID:** `f5dfc86f-78b7-41e9-8f9b-77d419602335`
-- **Total Explicit User Prompts:** `220`
+- **Total Explicit User Prompts:** `225`
 
 ---
 
@@ -888,3 +888,24 @@ yes, do it, but does that drop the action penalty?
 ### Prompt #220 (`2026-12-25T05:15:34Z`, step `4274`)
 
 does the bppt helped?
+
+### Prompt #221 (`2026-12-25T17:00:58Z`, step `4601`)
+
+progress
+
+### Prompt #222 (`2026-12-25T17:02:44Z`, step `4605`)
+
+what do you mean iqm, what is the real takeaway for sucess does it introduce new failure
+
+### Prompt #223 (`2026-12-25T17:05:40Z`, step `4607`)
+
+are those targetted fits or is general fix
+
+### Prompt #224 (`2026-12-25T17:09:21Z`, step `4609`)
+
+in wave 3 also check the empirical compromises
+
+### Prompt #225 (`2026-12-25T17:10:56Z`, step `4626`)
+
+and, check some new tasks we did not test but the community cares, some harder tasks, more tasks in issaclab or manniskill or whatever recent papers (2026) used like supermimic if it can apply
+only new task can show if we are doing alright
