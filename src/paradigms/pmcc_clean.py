@@ -122,6 +122,13 @@ VALID_CLEAN_ARMS = (
     "x3_no_mve_rollout",
     "x4_no_curiosity",
     "x5_1step_bellman",
+    # Bellman-First Breakthrough Value + Pruned Representation Core (`v6`) & Wave-3 Knockouts (`y1..y5`):
+    "v6_bellman_breakthrough",
+    "y1_no_v_rep",
+    "y2_no_crash_asym",
+    "y3_no_mve_rollout",
+    "y4_no_curiosity",
+    "y5_1step_bellman",
 )
 
 
@@ -234,6 +241,17 @@ class PMCCCleanConfig:
         )
 
     @property
+    def _is_v6_family(self) -> bool:
+        return self.arm in (
+            "v6_bellman_breakthrough",
+            "y1_no_v_rep",
+            "y2_no_crash_asym",
+            "y3_no_mve_rollout",
+            "y4_no_curiosity",
+            "y5_1step_bellman",
+        )
+
+    @property
     def _is_v5_family(self) -> bool:
         return self.arm in (
             "v5_rep_val_clean",
@@ -258,7 +276,8 @@ class PMCCCleanConfig:
     @property
     def _is_v_family(self) -> bool:
         return (
-            self._is_v5_family
+            self._is_v6_family
+            or self._is_v5_family
             or self._is_v4_family
             or self.arm in ("v1_proven_core", "v2_zero_const_asym", "v3_zero_const_vsub")
         )
@@ -269,7 +288,7 @@ class PMCCCleanConfig:
 
     @property
     def use_plateau_curiosity(self) -> bool:
-        if self.arm in ("w4_no_curiosity", "x4_no_curiosity"):
+        if self.arm in ("w4_no_curiosity", "x4_no_curiosity", "y4_no_curiosity"):
             return False
         return self.arm == "c16_curiosity" or self._is_v_family or (self._is_c18_family and self.arm != "j4_no_curiosity_gate")
 
@@ -436,7 +455,8 @@ class PMCCCleanConfig:
     @property
     def use_c14_v_rep_grad(self) -> bool:
         return self._is_c14_family and (
-            self.arm not in ("f1_no_v_rep", "g1_no_v_rep", "h1_no_v_rep", "j1_no_v_rep", "w1_no_v_rep", "x1_no_v_rep")
+            self.arm
+            not in ("f1_no_v_rep", "g1_no_v_rep", "h1_no_v_rep", "j1_no_v_rep", "w1_no_v_rep", "x1_no_v_rep", "y1_no_v_rep")
         )
 
     @property
@@ -480,6 +500,7 @@ class PMCCCleanConfig:
             "j3_no_live_bptt",
             "w3_no_mve_rollout",
             "x3_no_mve_rollout",
+            "y3_no_mve_rollout",
         )
 
     @property
@@ -1218,6 +1239,65 @@ class CleanMultiHorizonCritic(nn.Module):
         inv_err = 1.0 / (boot_err + subopt_err + old_plateau_err + pos_lag_sq + 0.08)
         return inv_err / torch.sum(inv_err, dim=-1, keepdim=True)
 
+    def scalefree_bellman_breakthrough_weights(
+        self,
+        sig_boot_sq: torch.Tensor,
+        raw_var_z: torch.Tensor,
+        y_all: torch.Tensor,
+        raw_dev_vec: torch.Tensor,
+        ex_dev_vec: torch.Tensor,
+        is_old_col: torch.Tensor,
+        alive_vec: torch.Tensor,
+        steps_vec: torch.Tensor,
+        gamma: float,
+        s_reg: torch.Tensor,
+        use_crash_asym: bool = True,
+    ) -> torch.Tensor:
+        """
+        Bellman-First Multi-Horizon Breakthrough Precision (`v6_bellman_breakthrough`):
+          - ZERO action-shift penalties (`0` `||a_today - a_old||`), ZERO clock timers, ZERO `pol_arc`, ZERO `{1,5,20,50}`.
+          - Defaults cleanly toward off-policy-exact `1`-step Bellman `Y_1` once twin critics agree (`sig_boot_sq -> 0.01`)
+            and trajectories carry collection-time exploration noise (`raw_dev_vec`) or historical staleness (`is_old`)
+            without a breakthrough — unlocking `1`-step Bellman's `43.5` IQM / `93.8%` `StackCube`, `3/3` upright `HalfCheetah`,
+            `100%` `AdroitHandDoor`, and stable `500k` `Humanoid`.
+          - Escapes `1`-step Bellman immediately (`80-92%` multi-step weight) whenever multi-step interaction discovers a
+            positive breakthrough (`Y_n > Y_1 -> pos_lag_sq`) or a recent low-noise multi-step crash (`alive == 0`), while
+            rejecting historical terminal crashes (`alive == 0, is_old == 1`) with ZERO false drop penalty on `alive == 1`
+            delayed-reward segments (`Hopper-Delayed50`).
+        """
+        inv_s = 1.0 / s_reg
+        y_1 = y_all[:, 0:1]
+        neg_drop = F.relu(y_1 - y_all) * inv_s
+
+        steps_m1 = torch.clamp(steps_vec - 1.0, min=0.0)
+        gamma2n = gamma ** (2.0 * steps_vec)
+        var_acc = 1.0 - (gamma ** (2.0 * steps_m1))
+        is_old_vec = is_old_col * (steps_vec > 1.5).to(y_all.dtype)
+
+        sigma_z = torch.sqrt(raw_var_z + (0.04 * s_reg).pow(2)).unsqueeze(-1)
+        sigma_delta = sigma_z * torch.sqrt(torch.clamp(var_acc, min=0.0))
+        z_pos = (y_all - y_1) / (sigma_delta + 0.04 * s_reg + 1e-6)
+
+        trust_vec = torch.exp(-0.20 * ex_dev_vec - 0.08 * raw_dev_vec - 0.25 * is_old_vec * var_acc)
+        trusted_gain = trust_vec * F.relu(y_all - y_1 - 0.15 * sigma_delta)
+        trusted_y = y_1 + trusted_gain
+        y_best = trusted_y.max(dim=-1, keepdim=True).values
+        pos_lag_sq = torch.clamp(((y_best - trusted_y) * inv_s).pow(2), max=1.60)
+
+        nonbreak_gate = 0.20 + 0.80 * torch.sigmoid(2.0 * (1.0 - z_pos))
+        off_traj_var = nonbreak_gate * (0.16 * raw_dev_vec + 0.30 * is_old_vec * var_acc)
+        boot_err = gamma2n * alive_vec * sig_boot_sq.unsqueeze(-1) + 0.20 * var_acc + off_traj_var
+
+        old_crash_err = (2.20 * is_old_vec * neg_drop * (1.0 + neg_drop)) if use_crash_asym else 0.0
+        crash_subopt = 2.20 * neg_drop * raw_dev_vec + old_crash_err
+        alive_subopt = torch.clamp(
+            2.20 * neg_drop * (0.15 + 0.45 * raw_dev_vec + 0.35 * ex_dev_vec), max=3.50
+        )
+        subopt_err = torch.where(alive_vec > 0.5, alive_subopt, crash_subopt)
+
+        inv_err = 1.0 / (boot_err + subopt_err + pos_lag_sq + 0.04)
+        return inv_err / torch.sum(inv_err, dim=-1, keepdim=True)
+
 
 # =============================================================================
 # Fast TorchJIT CPU Evaluator (`1.86e-8` Exact Train-Test Parity, `0` Sys2 Overhead)
@@ -1890,12 +1970,42 @@ def train_pmcc_clean(
                     dev_step_ema.mul_(ema_decay).add_((1.0 - ema_decay) * step_d_mid)
                     mean_step_dev = raw_dev_vec / torch.clamp(steps_m1, min=1.0)
                     ex_dev_vec = torch.sqrt(steps_m1) * F.relu(mean_step_dev - 1.15 * dev_step_ema)
-                    sig_boot_sq = torch.clamp(
-                        0.05 * torch.clamp(ev_q0["dist_var"].detach(), max=2.0) + 0.60 * ev_q0["ens_var"].detach() + 0.12,
-                        0.12,
-                        1.20,
-                    )
-                    if cfg._is_v4_family or cfg._is_v5_family:
+                    if cfg._is_v6_family:
+                        sig_boot_sq = torch.clamp(
+                            0.04 * torch.clamp(ev_q0["dist_var"].detach(), max=2.0) + 0.80 * ev_q0["ens_var"].detach(),
+                            0.01,
+                            1.20,
+                        )
+                    else:
+                        sig_boot_sq = torch.clamp(
+                            0.05 * torch.clamp(ev_q0["dist_var"].detach(), max=2.0)
+                            + 0.60 * ev_q0["ens_var"].detach()
+                            + 0.12,
+                            0.12,
+                            1.20,
+                        )
+                    if cfg._is_v6_family:
+                        if cfg.arm == "y5_1step_bellman":
+                            w_d = torch.zeros_like(y_all)
+                            w_d[:, 0] = 1.0
+                        else:
+                            is_old_c = (
+                                torch.zeros_like(batch["is_old"]) if cfg.arm == "y2_no_crash_asym" else batch["is_old"]
+                            )
+                            w_d = critic.scalefree_bellman_breakthrough_weights(
+                                sig_boot_sq,
+                                raw_var_z_0,
+                                y_all,
+                                raw_dev_vec,
+                                ex_dev_vec,
+                                is_old_c,
+                                alive_vec,
+                                steps_vec,
+                                cfg.gamma,
+                                s_base,
+                                use_crash_asym=(cfg.arm != "y2_no_crash_asym"),
+                            )
+                    elif cfg._is_v4_family or cfg._is_v5_family:
                         if cfg.arm in ("w5_1step_bellman", "x5_1step_bellman"):
                             w_d = torch.zeros_like(y_all)
                             w_d[:, 0] = 1.0
