@@ -141,6 +141,7 @@ VALID_CLEAN_ARMS = (
     "z8_detach_sys_stem",
     "z9_paramfree_boot_var",
     "z10_zero_boot_floor",
+    "v8_pmcc_paramfree",
 )
 
 
@@ -266,6 +267,7 @@ class PMCCCleanConfig:
             "z8_detach_sys_stem",
             "z9_paramfree_boot_var",
             "z10_zero_boot_floor",
+            "v8_pmcc_paramfree",
         )
 
     @property
@@ -1746,7 +1748,7 @@ def train_pmcc_clean(
         sys_stem_grad_scale=(
             1.0
             if (not cfg._is_v7_family or cfg.arm == "z7_no_stem_damp")
-            else (0.0 if cfg.arm == "z8_detach_sys_stem" else 0.25)
+            else (0.0 if cfg.arm in ("z8_detach_sys_stem", "v8_pmcc_paramfree") else 0.25)
         ),
     ).to(device)
     enc_targ = copy.deepcopy(encoder).to(device).requires_grad_(False)
@@ -2084,7 +2086,7 @@ def train_pmcc_clean(
                     mean_step_dev = raw_dev_vec / torch.clamp(steps_m1, min=1.0)
                     ex_dev_vec = torch.sqrt(steps_m1) * F.relu(mean_step_dev - 1.15 * dev_step_ema)
                     if cfg._is_v7_family:
-                        if cfg.arm == "z9_paramfree_boot_var":
+                        if cfg.arm in ("z9_paramfree_boot_var", "v8_pmcc_paramfree"):
                             sig_boot_sq = raw_var_z_0 / (sigma_loc.pow(2) + 1e-6)
                         elif cfg.arm == "z10_zero_boot_floor":
                             sig_boot_sq = torch.clamp(
@@ -2135,7 +2137,7 @@ def train_pmcc_clean(
                                 cfg.gamma,
                                 s_base,
                                 use_crash_asym=(cfg.arm != "z3_no_crash_asym"),
-                                paramfree_eps=(cfg.arm == "z9_paramfree_boot_var"),
+                                paramfree_eps=(cfg.arm in ("z9_paramfree_boot_var", "v8_pmcc_paramfree")),
                             )
                     elif cfg._is_v6_family:
                         if cfg.arm == "y5_1step_bellman":

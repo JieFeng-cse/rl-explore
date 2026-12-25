@@ -54,6 +54,21 @@ HELDOUT_2026_HARD_TASKS = (
     "dmc_humanoid_run",
 )
 
+HBENCH_HARD_6_TASKS = (
+    "hb_h1hand_walk",
+    "hb_h1hand_run",
+    "hb_h1hand_stair",
+    "hb_h1hand_sit_hard",
+    "hb_h1hand_balance_hard",
+    "hb_h1hand_door",
+)
+
+DMC_HARD_DOG_EXTRA_TASKS = (
+    "dmc_dog_stand",
+    "dmc_dog_walk",
+    "dmc_dog_trot",
+)
+
 EXTERNAL_SPECS: Dict[str, TaskSpec] = {
     "ms3_pick_cube": TaskSpec(
         task_id="ms3_pick_cube",
@@ -143,6 +158,78 @@ EXTERNAL_SPECS: Dict[str, TaskSpec] = {
         eval_interval=100_000,
         max_episode_steps=1000,
     ),
+    "dmc_dog_stand": TaskSpec(
+        task_id="dmc_dog_stand",
+        regime="Flagship_DMCHard_38DoF_DogStand",
+        description="DMControl dog/stand (38-DoF Pharaoh Hound 223D obs / 38D act upright posture stabilization, 1000 steps/ep)",
+        budget_steps=1_000_000,
+        eval_interval=100_000,
+        max_episode_steps=1000,
+    ),
+    "dmc_dog_walk": TaskSpec(
+        task_id="dmc_dog_walk",
+        regime="Flagship_DMCHard_38DoF_DogWalk",
+        description="DMControl dog/walk (38-DoF Pharaoh Hound 223D obs / 38D act walking gait, 1000 steps/ep)",
+        budget_steps=1_000_000,
+        eval_interval=100_000,
+        max_episode_steps=1000,
+    ),
+    "dmc_dog_trot": TaskSpec(
+        task_id="dmc_dog_trot",
+        regime="Flagship_DMCHard_38DoF_DogTrot",
+        description="DMControl dog/trot (38-DoF Pharaoh Hound 223D obs / 38D act trotting gait, 1000 steps/ep)",
+        budget_steps=1_000_000,
+        eval_interval=100_000,
+        max_episode_steps=1000,
+    ),
+    "hb_h1hand_walk": TaskSpec(
+        task_id="hb_h1hand_walk",
+        regime="Flagship_HumanoidBench_61DoF_H1Hand",
+        description="HumanoidBench h1hand-walk-v0 (61-DoF Unitree H1 + Twin 20-DoF Shadow Hands walking, 151D / 61D, 1000 steps/ep)",
+        budget_steps=1_000_000,
+        eval_interval=100_000,
+        max_episode_steps=1000,
+    ),
+    "hb_h1hand_run": TaskSpec(
+        task_id="hb_h1hand_run",
+        regime="Flagship_HumanoidBench_61DoF_H1Hand",
+        description="HumanoidBench h1hand-run-v0 (61-DoF Unitree H1 + Twin 20-DoF Shadow Hands sprinting, 151D / 61D, 1000 steps/ep)",
+        budget_steps=1_000_000,
+        eval_interval=100_000,
+        max_episode_steps=1000,
+    ),
+    "hb_h1hand_stair": TaskSpec(
+        task_id="hb_h1hand_stair",
+        regime="Flagship_HumanoidBench_61DoF_H1Hand",
+        description="HumanoidBench h1hand-stair-v0 (61-DoF Unitree H1 + Twin 20-DoF Shadow Hands stair climbing, 151D / 61D, 1000 steps/ep)",
+        budget_steps=1_000_000,
+        eval_interval=100_000,
+        max_episode_steps=1000,
+    ),
+    "hb_h1hand_sit_hard": TaskSpec(
+        task_id="hb_h1hand_sit_hard",
+        regime="Flagship_HumanoidBench_61DoF_H1Hand",
+        description="HumanoidBench h1hand-sit_hard-v0 (61-DoF Unitree H1 + Twin 20-DoF Shadow Hands precision chair sitting, 164D / 61D, 1000 steps/ep)",
+        budget_steps=1_000_000,
+        eval_interval=100_000,
+        max_episode_steps=1000,
+    ),
+    "hb_h1hand_balance_hard": TaskSpec(
+        task_id="hb_h1hand_balance_hard",
+        regime="Flagship_HumanoidBench_61DoF_H1Hand",
+        description="HumanoidBench h1hand-balance_hard-v0 (61-DoF Unitree H1 + Twin 20-DoF Shadow Hands unstable board balance, 177D / 61D, 1000 steps/ep)",
+        budget_steps=1_000_000,
+        eval_interval=100_000,
+        max_episode_steps=1000,
+    ),
+    "hb_h1hand_door": TaskSpec(
+        task_id="hb_h1hand_door",
+        regime="Flagship_HumanoidBench_61DoF_H1Hand_Manip",
+        description="HumanoidBench h1hand-door-v0 (61-DoF Unitree H1 + Twin 20-DoF Shadow Hands whole-body latch+door opening, 155D / 61D, 1000 steps/ep)",
+        budget_steps=1_000_000,
+        eval_interval=100_000,
+        max_episode_steps=1000,
+    ),
 }
 
 
@@ -224,8 +311,31 @@ def make_external_or_suite_env(task_id: str, seed: int = 0) -> gym.Env:
     if task_id == "dmc_dog_run":
         return suite.DMControlGymWrapper("dog", "run", seed=seed)
 
+    if task_id == "dmc_dog_stand":
+        return suite.DMControlGymWrapper("dog", "stand", seed=seed)
+
+    if task_id == "dmc_dog_walk":
+        return suite.DMControlGymWrapper("dog", "walk", seed=seed)
+
+    if task_id == "dmc_dog_trot":
+        return suite.DMControlGymWrapper("dog", "trot", seed=seed)
+
     if task_id == "dmc_humanoid_run":
         return suite.DMControlGymWrapper("humanoid", "run", seed=seed)
+
+    if task_id.startswith("hb_h1hand_"):
+        import humanoid_bench  # noqa: F401
+
+        hb_map = {
+            "hb_h1hand_walk": "h1hand-walk-v0",
+            "hb_h1hand_run": "h1hand-run-v0",
+            "hb_h1hand_stair": "h1hand-stair-v0",
+            "hb_h1hand_sit_hard": "h1hand-sit_hard-v0",
+            "hb_h1hand_balance_hard": "h1hand-balance_hard-v0",
+            "hb_h1hand_door": "h1hand-door-v0",
+        }
+        raw_hb = gym.make(hb_map[task_id])
+        return CanonicalExternalRoboticsWrapper(raw_hb, seed=seed)
 
     if task_id == "adroit_hand_door":
         import gymnasium_robotics

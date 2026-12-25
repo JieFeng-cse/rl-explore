@@ -1,7 +1,7 @@
 # All User Prompts — RL Exploration & PMCC Evolution
 
 - **Conversation ID:** `f5dfc86f-78b7-41e9-8f9b-77d419602335`
-- **Total Explicit User Prompts:** `230`
+- **Total Explicit User Prompts:** `232`
 
 ---
 
@@ -929,3 +929,11 @@ pi 1 is physical intelligence model
 ### Prompt #230 (`2026-12-25T19:24:56Z`, step `4740`)
 
 can you mark it into a doc
+
+### Prompt #231 (`2026-12-25T19:34:59Z`, step `4749`)
+
+if we want to show it is good, the paradigm is good, we need some really convincing results, some really challenging and well-recognized benchmarks
+
+### Prompt #232 (`2026-12-25T19:41:11Z`, step `4791`)
+
+when we finally reach the place I am satisfied with the performance, lets do comprehensive benchmarking
