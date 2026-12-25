@@ -1,7 +1,7 @@
 # All User Prompts — RL Exploration & PMCC Evolution
 
 - **Conversation ID:** `f5dfc86f-78b7-41e9-8f9b-77d419602335`
-- **Total Explicit User Prompts:** `225`
+- **Total Explicit User Prompts:** `230`
 
 ---
 
@@ -909,3 +909,23 @@ in wave 3 also check the empirical compromises
 
 and, check some new tasks we did not test but the community cares, some harder tasks, more tasks in issaclab or manniskill or whatever recent papers (2026) used like supermimic if it can apply
 only new task can show if we are doing alright
+
+### Prompt #226 (`2026-12-25T19:18:10Z`, step `4729`)
+
+update? in plain short language
+
+### Prompt #227 (`2026-12-25T19:19:37Z`, step `4731`)
+
+what is the main improvement in highlevel idea you think lead to the improve?
+
+### Prompt #228 (`2026-12-25T19:23:22Z`, step `4733`)
+
+are those covered by recent papers like pi1 etc
+
+### Prompt #229 (`2026-12-25T19:23:58Z`, step `4738`)
+
+pi 1 is physical intelligence model
+
+### Prompt #230 (`2026-12-25T19:24:56Z`, step `4740`)
+
+can you mark it into a doc
