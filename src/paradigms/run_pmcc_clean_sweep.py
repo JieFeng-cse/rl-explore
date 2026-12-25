@@ -185,6 +185,7 @@ def run_worker(args: argparse.Namespace) -> None:
         "z8_detach_sys_stem",
         "z9_paramfree_boot_var",
         "z10_zero_boot_floor",
+        "v8_pmcc_paramfree",
     ):
         rec_win = max(250, min(3_000, 32_000 // max(args.num_envs, 1)))
     else:
@@ -730,7 +731,7 @@ def main() -> None:
             active_By_gpu[g] = still
 
         if args.mode in ("extreme_c14_full", "evolve_c17_bptt", "evolve_c18_clean_fp", "evolve_rep_val_v123", "evolve_v4_wave3", "evolve_v5_wave3", "evolve_v6_wave3", "evolve_v7_wave3"):
-            for watch_arm in ("c15_resolved", "c17_bptt_seq", "c18_clean_fp", "v1_proven_core", "v2_zero_const_asym", "v3_zero_const_vsub", "v4_rep_val_final", "v5_rep_val_clean", "v6_bellman_breakthrough", "v7_pmcc_final"):
+            for watch_arm in ("c15_resolved", "c17_bptt_seq", "c18_clean_fp", "v1_proven_core", "v2_zero_const_asym", "v3_zero_const_vsub", "v4_rep_val_final", "v5_rep_val_clean", "v6_bellman_breakthrough", "v7_pmcc_final", "v8_pmcc_paramfree"):
                 if watch_arm not in saved_arms_canon:
                     if all((res_dir / watch_arm / f"{ct}_seed{cs}.json").exists() for ct in ALL_TASKS for cs in (0, 1, 2)):
                         aggregate_summary(
@@ -786,7 +787,7 @@ def main() -> None:
             picked_idx, best_g = None, None
             for idx_p, jb_cand in enumerate(pending):
                 c_task, c_cost = jb_cand[1], jb_cand[8]
-                if c_task.startswith("adroit_") and active_adroit >= 3:
+                if c_task.startswith("adroit_") and active_adroit >= 6:
                     continue
                 is_ms3 = c_task.startswith("ms3_")
                 cand_gpus = sorted(physx_gpus) if is_ms3 else sorted(canon_gpus)
