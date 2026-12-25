@@ -204,6 +204,7 @@ def main() -> None:
             "knockout_verify",
             "extreme_c14_full",
             "evolve_c17_bptt",
+            "evolve_c18_clean_fp",
         ),
     )
     ap.add_argument("--wait-for-current", action="store_true")
@@ -464,10 +465,19 @@ def main() -> None:
         tasks = tier1_canon + tier2_canon + ext_tier1 + ext_tier2
         tag = "pmcc_evolve_c12_c13_summary.json" if args.mode == "evolve_wave_ab" else "pmcc_knockout_verify_summary.json"
         summary_out = root / "results" / tag
-    elif args.mode in ("extreme_c14_full", "evolve_c17_bptt"):
-        main_arm = "c17_bptt_seq" if args.mode == "evolve_c17_bptt" else "c15_resolved"
-        default_arms = (
-            [
+    elif args.mode in ("extreme_c14_full", "evolve_c17_bptt", "evolve_c18_clean_fp"):
+        if args.mode == "evolve_c18_clean_fp":
+            main_arm = "c18_clean_fp"
+            default_arms = [
+                "c18_clean_fp",
+                "j1_no_v_rep",
+                "j2_no_exact_dpol",
+                "j3_no_live_bptt",
+                "j4_no_curiosity_gate",
+            ]
+        elif args.mode == "evolve_c17_bptt":
+            main_arm = "c17_bptt_seq"
+            default_arms = [
                 "c17_bptt_seq",
                 "h1_no_v_rep",
                 "h2_no_sys_id",
@@ -475,8 +485,9 @@ def main() -> None:
                 "h4_no_jump",
                 "h5_no_mve_rollout",
             ]
-            if args.mode == "evolve_c17_bptt"
-            else [
+        else:
+            main_arm = "c15_resolved"
+            default_arms = [
                 "c15_resolved",
                 "c16_curiosity",
                 "g1_no_v_rep",
@@ -486,7 +497,6 @@ def main() -> None:
                 "g5_no_jump",
                 "g6_no_mve_rollout",
             ]
-        )
         arms = [x.strip() for x in args.arms.split(",") if x.strip()] if args.arms else default_arms
         seeds = [0, 1, 2]
         canon_order = [
@@ -573,8 +583,8 @@ def main() -> None:
                     print(f"[{st} {done}/{total}] GPU={g} {jb[0]} | {jb[1]} | s{jb[2]} ({time.perf_counter()-t0:.1f}s)", flush=True)
             active_By_gpu[g] = still
 
-        if args.mode in ("extreme_c14_full", "evolve_c17_bptt"):
-            for watch_arm in ("c15_resolved", "c17_bptt_seq"):
+        if args.mode in ("extreme_c14_full", "evolve_c17_bptt", "evolve_c18_clean_fp"):
+            for watch_arm in ("c15_resolved", "c17_bptt_seq", "c18_clean_fp"):
                 if watch_arm not in saved_arms_canon:
                     if all((res_dir / watch_arm / f"{ct}_seed{cs}.json").exists() for ct in ALL_TASKS for cs in (0, 1, 2)):
                         aggregate_summary(
@@ -596,7 +606,7 @@ def main() -> None:
                         )
                         saved_arms_full12.add(watch_arm)
 
-        if args.mode in ("full_12benchmark", "evolve_wave_ab", "knockout_verify", "extreme_c14_full", "evolve_c17_bptt") and (not saved_canonical_mid):
+        if args.mode in ("full_12benchmark", "evolve_wave_ab", "knockout_verify", "extreme_c14_full", "evolve_c17_bptt", "evolve_c18_clean_fp") and (not saved_canonical_mid):
             canon_done = all((res_dir / a / f"{ct}_seed{cs}.json").exists() for a in arms for ct in ALL_TASKS for cs in (0, 1, 2))
             if canon_done:
                 mid_name = (
@@ -613,7 +623,7 @@ def main() -> None:
         launched_any = True
         while pending and launched_any:
             launched_any = False
-            is_split_mode = args.mode in ("extreme_c14_full", "evolve_c17_bptt")
+            is_split_mode = args.mode in ("extreme_c14_full", "evolve_c17_bptt", "evolve_c18_clean_fp")
             if is_split_mode and len(avail_gpus) >= 4:
                 has_pending_canon = any(j[1] in TASK_SPECS for j in pending)
                 has_active_canon = any(x[2][1] in TASK_SPECS for g in avail_gpus for x in active_By_gpu[g]) or bool(
@@ -644,7 +654,11 @@ def main() -> None:
                     if is_ms3 and is_split_mode and ((g in ext_canon_gpus) or any(x[2][1] in TASK_SPECS for x in active_By_gpu[g])):
                         continue
                     used = ext_slots.get(g, 0) + sum(x[2][8] for x in active_By_gpu[g])
-                    gpu_cap = (args.slots_per_gpu + 4) if (is_ms3 and g in physx_gpus and args.mode == "evolve_c17_bptt") else args.slots_per_gpu
+                    gpu_cap = (
+                        (args.slots_per_gpu + 6)
+                        if (is_ms3 and g in physx_gpus and args.mode in ("evolve_c17_bptt", "evolve_c18_clean_fp"))
+                        else args.slots_per_gpu
+                    )
                     if used + c_cost <= gpu_cap and used < best_load:
                         best_load = used
                         chosen_g = g

@@ -98,6 +98,12 @@ VALID_CLEAN_ARMS = (
     "h3_ema_rollout",
     "h4_no_jump",
     "h5_no_mve_rollout",
+    # Pruned Clean First-Principles Final Candidate (`c18_clean_fp`) & Wave-3 Leave-One-Out Knockouts (`j1..j4`):
+    "c18_clean_fp",
+    "j1_no_v_rep",
+    "j2_no_exact_dpol",
+    "j3_no_live_bptt",
+    "j4_no_curiosity_gate",
 )
 
 
@@ -211,15 +217,33 @@ class PMCCCleanConfig:
 
     @property
     def use_plateau_curiosity(self) -> bool:
-        return self.arm == "c16_curiosity"
+        return self.arm == "c16_curiosity" or (self._is_c18_family and self.arm != "j4_no_curiosity_gate")
+
+    @property
+    def use_signal_alpha_floor(self) -> bool:
+        return self._is_c18_family and (self.arm != "j4_no_curiosity_gate")
+
+    @property
+    def use_stored_centerline(self) -> bool:
+        return self._is_c18_family
 
     @property
     def clean_credit_and_scale(self) -> bool:
         return self.arm in ("c3_clean_3step", "c4_clean_1step")
 
     @property
-    def _is_c17_family(self) -> bool:
+    def _is_c18_family(self) -> bool:
         return self.arm in (
+            "c18_clean_fp",
+            "j1_no_v_rep",
+            "j2_no_exact_dpol",
+            "j3_no_live_bptt",
+            "j4_no_curiosity_gate",
+        )
+
+    @property
+    def _is_c17_family(self) -> bool:
+        return self._is_c18_family or self.arm in (
             "c17_bptt_seq",
             "h1_no_v_rep",
             "h2_no_sys_id",
@@ -268,7 +292,7 @@ class PMCCCleanConfig:
 
     @property
     def use_sys_id(self) -> bool:
-        if self.arm in ("k3_no_sys_id", "f3_no_sys_id", "g3_no_sys_id", "h2_no_sys_id"):
+        if self._is_c18_family or self.arm in ("k3_no_sys_id", "f3_no_sys_id", "g3_no_sys_id", "h2_no_sys_id"):
             return False
         return self._is_c14_family or self._is_c13_family or self.arm in (
             "c5_core_plus",
@@ -283,7 +307,7 @@ class PMCCCleanConfig:
 
     @property
     def use_alpha_jump(self) -> bool:
-        if self.arm in ("k5_no_jump", "f5_no_jump", "g5_no_jump", "h4_no_jump"):
+        if self._is_c18_family or self.arm in ("k5_no_jump", "f5_no_jump", "g5_no_jump", "h4_no_jump"):
             return False
         return self._is_c14_family or self._is_c13_family or self.arm in (
             "c3_clean_3step",
@@ -357,7 +381,7 @@ class PMCCCleanConfig:
 
     @property
     def use_c14_v_rep_grad(self) -> bool:
-        return self._is_c14_family and (self.arm not in ("f1_no_v_rep", "g1_no_v_rep", "h1_no_v_rep"))
+        return self._is_c14_family and (self.arm not in ("f1_no_v_rep", "g1_no_v_rep", "h1_no_v_rep", "j1_no_v_rep"))
 
     @property
     def use_c14_inv_phys(self) -> bool:
@@ -365,7 +389,7 @@ class PMCCCleanConfig:
 
     @property
     def use_live_bptt_seq(self) -> bool:
-        return self._is_c17_family and (self.arm != "h3_ema_rollout")
+        return self._is_c17_family and (self.arm not in ("h3_ema_rollout", "j3_no_live_bptt"))
 
     @property
     def use_c15_resolved_fixes(self) -> bool:
@@ -387,7 +411,7 @@ class PMCCCleanConfig:
 
     @property
     def use_mve_actor_rollout(self) -> bool:
-        return self.arm not in ("k6_no_mve_rollout", "f6_no_mve_rollout", "g6_no_mve_rollout", "h5_no_mve_rollout")
+        return self.arm not in ("k6_no_mve_rollout", "f6_no_mve_rollout", "g6_no_mve_rollout", "h5_no_mve_rollout", "j3_no_live_bptt")
 
     @property
     def track_pol_arc(self) -> bool:
@@ -402,13 +426,13 @@ class PMCCCleanConfig:
 
     @property
     def phys_horizon(self) -> int:
-        if self.use_live_bptt_seq:
+        if self.use_live_bptt_seq and (not self._is_c18_family):
             return 5
         return 1 if self.arm == "c4_clean_1step" else 3
 
     @property
     def log_std_max(self) -> float:
-        return 1.5 if (self.no_pess or self.use_alpha_jump) else 0.65
+        return 1.5 if (self.no_pess or self.use_alpha_jump or self._is_c18_family) else 0.65
 
 
 # =============================================================================
@@ -1143,6 +1167,8 @@ def sample_scalefree_batch(
     horizon_cap: Optional[int] = None,
     quartet: bool = False,
     log_pol_arc: bool = False,
+    det_act_buf: Optional[torch.Tensor] = None,
+    is_warm_buf: Optional[torch.Tensor] = None,
 ) -> Dict[str, Any]:
     """
     Scale-Free Unbounded `{1, n_i ~ LogUniform(2, L_i), L_i (Episode-End)}` Trajectory Sampler:
@@ -1270,6 +1296,16 @@ def sample_scalefree_batch(
         out_batch["e_c1"] = buf.expl_dev[env_idx, torch.minimum(q_c1, e)]
         out_batch["e_clow"] = buf.expl_dev[env_idx, torch.minimum(q_clow, e)]
         out_batch["e_chigh"] = buf.expl_dev[env_idx, torch.minimum(q_chigh, e)]
+        if det_act_buf is not None and is_warm_buf is not None:
+            qc1_m = torch.minimum(q_c1, e)
+            qcl_m = torch.minimum(q_clow, e)
+            qch_m = torch.minimum(q_chigh, e)
+            out_batch["det_c1"] = det_act_buf[env_idx, qc1_m]
+            out_batch["det_clow"] = det_act_buf[env_idx, qcl_m]
+            out_batch["det_chigh"] = det_act_buf[env_idx, qch_m]
+            out_batch["wrm_c1"] = is_warm_buf[env_idx, qc1_m]
+            out_batch["wrm_clow"] = is_warm_buf[env_idx, qcl_m]
+            out_batch["wrm_chigh"] = is_warm_buf[env_idx, qch_m]
     else:
         out_batch["h_mid"] = _pack_anchor(n_mid)
         out_batch["steps_vec"] = torch.stack([torch.ones_like(n_mid), n_mid, n_end], dim=1).float()
@@ -1419,6 +1455,16 @@ def train_pmcc_clean(
     offs_ep = torch.arange(0, max_ep_scan, dtype=torch.long, device=device)
     born_travel_buf = torch.zeros((N_envs, (budget_steps // N_envs) + 1024), dtype=torch.float32, device=device)
     cum_pol_travel = torch.zeros((), dtype=torch.float32, device=device)
+    det_act_buf = (
+        torch.zeros((N_envs, (budget_steps // N_envs) + 1024, act_dim), dtype=torch.float32, device=device)
+        if cfg.use_stored_centerline
+        else None
+    )
+    is_warm_buf = (
+        torch.zeros((N_envs, (budget_steps // N_envs) + 1024), dtype=torch.float32, device=device)
+        if cfg.use_stored_centerline
+        else None
+    )
 
     idx05, idx95 = max(0, int(0.05 * (B - 1))), min(B - 1, int(0.95 * (B - 1)))
     mid_idx = B // 2
@@ -1550,6 +1596,8 @@ def train_pmcc_clean(
                     horizon_cap=gamma_horizon_cap,
                     quartet=cfg.use_scalefree_quartet,
                     log_pol_arc=cfg.use_scalefree_quartet,
+                    det_act_buf=det_act_buf,
+                    is_warm_buf=is_warm_buf,
                 )
             else:
                 batch = buffer.sample_batch(B, W, K_phys, recent_frac=cfg.recent_batch_frac)
@@ -1673,7 +1721,17 @@ def train_pmcc_clean(
                     if cfg.use_direct_policy_agreement:
                         det_3 = ab_det[: 3 * B]
                         a_stored_3 = torch.cat([batch["a_c1"], batch["a_clow"], batch["a_chigh"]], dim=0)
-                        if cfg.use_c15_resolved_fixes:
+                        if cfg.arm == "j2_no_exact_dpol":
+                            d_s1 = torch.zeros((B,), dtype=det_3.dtype, device=det_3.device)
+                            d_slow = d_s1
+                            d_shigh = d_s1
+                        elif cfg.use_stored_centerline:
+                            det_old_3 = torch.cat([batch["det_c1"], batch["det_clow"], batch["det_chigh"]], dim=0)
+                            wrm_3 = torch.cat([batch["wrm_c1"], batch["wrm_clow"], batch["wrm_chigh"]], dim=0)
+                            shift_rms_3 = torch.sqrt((det_3 - det_old_3).pow(2).mean(dim=-1) + 1e-8)
+                            d_all_3 = (1.0 - wrm_3) * (2.5 * F.relu(shift_rms_3 - 0.02)) + 0.85 * wrm_3
+                            d_s1, d_slow, d_shigh = d_all_3.chunk(3, dim=0)
+                        elif cfg.use_c15_resolved_fixes:
                             e_now_3 = (a_stored_3 - det_3).pow(2).mean(dim=-1)
                             e_old_3 = torch.cat([batch["e_c1"], batch["e_clow"], batch["e_chigh"]], dim=0)
                             d_all_3 = 2.0 * F.relu(torch.sqrt(e_now_3 + 1e-6) - torch.sqrt(e_old_3 + 1e-6) - 0.03)
@@ -2145,7 +2203,12 @@ def train_pmcc_clean(
             alpha_loss.backward()
             alpha_opt.step()
             with torch.no_grad():
-                log_alpha.clamp_(math.log(cfg.alpha_min), math.log(cfg.alpha_max))
+                if cfg.use_signal_alpha_floor:
+                    alpha_floor_t = cfg.alpha_min + (cfg.init_alpha - cfg.alpha_min) / denom.detach()
+                    log_alpha.copy_(torch.maximum(log_alpha, torch.log(alpha_floor_t).unsqueeze(0)))
+                    log_alpha.clamp_(max=math.log(cfg.alpha_max))
+                else:
+                    log_alpha.clamp_(math.log(cfg.alpha_min), math.log(cfg.alpha_max))
 
         with torch.no_grad():
             diag_buf[0] = crit_loss.detach()
@@ -2188,7 +2251,7 @@ def train_pmcc_clean(
 
     hist_obs_env = np.repeat(obs_np[:, None, :], W, axis=1)
     hist_act_env = np.zeros((N_envs, W - 1, act_dim), dtype=np.float32)
-    if (cfg.clean_credit_and_scale or cfg.use_alpha_jump) and N_envs > 1:
+    if (cfg.clean_credit_and_scale or cfg.use_alpha_jump or cfg._is_c18_family) and N_envs > 1:
         # Parameter-free log-spaced persistence `tau_i in [1, 16]` (`rho_i = 1 - 1/tau_i`)
         taus = np.geomspace(1.0, 16.0, N_envs).astype(np.float32)[:, None]
         ar_rhos = (1.0 - 1.0 / taus).astype(np.float32)
@@ -2230,6 +2293,7 @@ def train_pmcc_clean(
             if env_steps < eff_warmup:
                 act_np = np.tanh(1.15 * ar1_eps).astype(np.float32)
                 expl_dev_np = np.ones((N_envs,), dtype=np.float32)
+                det_c_gpu_cur = None
             else:
                 with torch.no_grad():
                     no8_t = norm_obs_torch(torch.as_tensor(hist_obs_env, dtype=torch.float32, device=device))
@@ -2239,6 +2303,7 @@ def train_pmcc_clean(
                     ha7_t = torch.as_tensor(hist_act_env, dtype=torch.float32, device=device)
                     s_c, _, _, _ = enc_targ.encode_window(no8_t, nd7_t, ha7_t)
                     mu_c, lstd_c = actor(s_c)
+                    det_c_gpu_cur = torch.tanh(mu_c)
                     mu_np = mu_c.cpu().numpy()
                     det_c = np.tanh(mu_np)
                     std_c = np.maximum(np.exp(lstd_c.cpu().numpy()), cfg.min_expl_std)
@@ -2275,6 +2340,13 @@ def train_pmcc_clean(
             sync_rms_to_gpu()
             if cfg.track_pol_arc:
                 born_travel_buf[:, buffer.ptr].fill_(cum_pol_travel)
+            if det_act_buf is not None and is_warm_buf is not None:
+                if det_c_gpu_cur is None:
+                    det_act_buf[:, buffer.ptr].zero_()
+                    is_warm_buf[:, buffer.ptr].fill_(1.0)
+                else:
+                    det_act_buf[:, buffer.ptr].copy_(det_c_gpu_cur)
+                    is_warm_buf[:, buffer.ptr].zero_()
             buffer.add_step_batch(obs_np, act_np, rew_np, nobs_np, term_np, done_np, expl_dev_np)
 
             hist_act_env[:, :-1] = hist_act_env[:, 1:]
