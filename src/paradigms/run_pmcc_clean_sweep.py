@@ -48,15 +48,16 @@ def query_available_gpus(min_free_mib: int = 18432) -> List[int]:
         return [0]
 
 
-def inspect_external_workers(exclude_pids: set[int]) -> tuple[Dict[int, int], int, set[int], set[int]]:
+def inspect_external_workers(exclude_pids: set[int]) -> tuple[Dict[int, int], int, set[int], set[int], set[tuple[str, str, int]]]:
     """
     Detect any live `src.paradigms.run_pmcc_clean_sweep --worker` OS processes not owned by this
-    orchestrator instance so seamless queue handovers never overload a GPU or kill running workers.
+    orchestrator instance so seamless queue handovers never overload a GPU, duplicate a live job, or kill running workers.
     """
     ext_slots: Dict[int, int] = {g: 0 for g in range(8)}
     ext_adroit = 0
     ext_canon_gpus: set[int] = set()
     ext_ms3_gpus: set[int] = set()
+    ext_running_jobs: set[tuple[str, str, int]] = set()
     my_uid = os.getuid()
     proc_root = Path("/proc")
     for entry in proc_root.iterdir():
@@ -72,11 +73,23 @@ def inspect_external_workers(exclude_pids: set[int]) -> tuple[Dict[int, int], in
             parts = [x for x in raw_cmd.split("\x00") if x]
             if ("src.paradigms.run_pmcc_clean_sweep" not in parts) or ("--worker" not in parts):
                 continue
+            a_name = ""
+            if "--arm" in parts:
+                ai = parts.index("--arm")
+                if ai + 1 < len(parts):
+                    a_name = parts[ai + 1]
             t_name = ""
             if "--task" in parts:
                 ti = parts.index("--task")
                 if ti + 1 < len(parts):
                     t_name = parts[ti + 1]
+            s_val = -1
+            if "--seed" in parts:
+                si = parts.index("--seed")
+                if si + 1 < len(parts) and parts[si + 1].lstrip("-").isdigit():
+                    s_val = int(parts[si + 1])
+            if a_name and t_name and s_val >= 0:
+                ext_running_jobs.add((a_name, t_name, s_val))
             raw_env = (entry / "environ").read_bytes().decode("utf-8", errors="ignore")
             gpu_id = None
             for kv in raw_env.split("\x00"):
@@ -96,7 +109,7 @@ def inspect_external_workers(exclude_pids: set[int]) -> tuple[Dict[int, int], in
                     ext_canon_gpus.add(gpu_id)
         except Exception:
             continue
-    return ext_slots, ext_adroit, ext_canon_gpus, ext_ms3_gpus
+    return ext_slots, ext_adroit, ext_canon_gpus, ext_ms3_gpus, ext_running_jobs
 
 
 def aggregate_summary(results_dir: Path, arms: List[str], tasks: List[str], seeds: List[int], out_json: Path) -> None:
@@ -765,14 +778,17 @@ def main() -> None:
                 saved_canonical_mid = True
 
         own_pids = {p.pid for g in active_By_gpu for (p, _, _, _) in active_By_gpu[g]}
-        ext_slots, ext_adroit, ext_canon_gpus, ext_ms3_gpus = inspect_external_workers(own_pids)
+        ext_slots, ext_adroit, ext_canon_gpus, ext_ms3_gpus, ext_running_jobs = inspect_external_workers(own_pids)
+        pending = [jb for jb in pending if not (res_dir / jb[0] / f"{jb[1]}_seed{jb[2]}.json").exists()]
+        if (not pending) and (not any(active_By_gpu.values())):
+            break
 
         launched_any = True
         while pending and launched_any:
             launched_any = False
             is_split_mode = args.mode in ("extreme_c14_full", "evolve_c17_bptt", "evolve_c18_clean_fp", "evolve_rep_val_v123", "evolve_v4_wave3", "evolve_v5_wave3", "evolve_v6_wave3", "evolve_v7_wave3", "heldout_2026_hard")
             if is_split_mode and len(avail_gpus) >= 4:
-                has_pending_canon = any((j[1] in TASK_SPECS or j[1].startswith("dmc_")) for j in pending)
+                has_pending_canon = any(((j[0], j[1], j[2]) not in ext_running_jobs) and (j[1] in TASK_SPECS or j[1].startswith("dmc_")) for j in pending)
                 has_active_canon = any((x[2][1] in TASK_SPECS or x[2][1].startswith("dmc_")) for g in avail_gpus for x in active_By_gpu[g]) or bool(
                     ext_canon_gpus & set(avail_gpus)
                 )
@@ -783,9 +799,11 @@ def main() -> None:
                 canon_gpus = set(avail_gpus)
 
             active_adroit = ext_adroit + sum(1 for g in avail_gpus for x in active_By_gpu[g] if x[2][1].startswith("adroit_"))
-            has_pending_ms3 = any(j[1].startswith("ms3_") for j in pending)
+            has_pending_ms3 = any(((j[0], j[1], j[2]) not in ext_running_jobs) and j[1].startswith("ms3_") for j in pending)
             picked_idx, best_g = None, None
             for idx_p, jb_cand in enumerate(pending):
+                if (jb_cand[0], jb_cand[1], jb_cand[2]) in ext_running_jobs:
+                    continue
                 c_task, c_cost = jb_cand[1], jb_cand[8]
                 if c_task.startswith("adroit_") and active_adroit >= 6:
                     continue
