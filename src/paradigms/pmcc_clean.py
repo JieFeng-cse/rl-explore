@@ -104,6 +104,10 @@ VALID_CLEAN_ARMS = (
     "j2_no_exact_dpol",
     "j3_no_live_bptt",
     "j4_no_curiosity_gate",
+    # Action-Penalty-Free Representation + Zero-Constant `1/MSE` Value Evolution (`v1..v3`):
+    "v1_proven_core",
+    "v2_zero_const_asym",
+    "v3_zero_const_vsub",
 )
 
 
@@ -216,8 +220,16 @@ class PMCCCleanConfig:
         )
 
     @property
+    def _is_v_family(self) -> bool:
+        return self.arm in ("v1_proven_core", "v2_zero_const_asym", "v3_zero_const_vsub")
+
+    @property
+    def use_zero_const_mse(self) -> bool:
+        return self.arm in ("v2_zero_const_asym", "v3_zero_const_vsub")
+
+    @property
     def use_plateau_curiosity(self) -> bool:
-        return self.arm == "c16_curiosity" or (self._is_c18_family and self.arm != "j4_no_curiosity_gate")
+        return self.arm == "c16_curiosity" or self._is_v_family or (self._is_c18_family and self.arm != "j4_no_curiosity_gate")
 
     @property
     def use_signal_alpha_floor(self) -> bool:
@@ -254,7 +266,7 @@ class PMCCCleanConfig:
 
     @property
     def _is_c15_family(self) -> bool:
-        return self._is_c17_family or self.arm in (
+        return self._is_v_family or self._is_c17_family or self.arm in (
             "c15_resolved",
             "c16_curiosity",
             "g1_no_v_rep",
@@ -292,7 +304,7 @@ class PMCCCleanConfig:
 
     @property
     def use_sys_id(self) -> bool:
-        if self._is_c18_family or self.arm in ("k3_no_sys_id", "f3_no_sys_id", "g3_no_sys_id", "h2_no_sys_id"):
+        if self._is_v_family or self._is_c18_family or self.arm in ("k3_no_sys_id", "f3_no_sys_id", "g3_no_sys_id", "h2_no_sys_id"):
             return False
         return self._is_c14_family or self._is_c13_family or self.arm in (
             "c5_core_plus",
@@ -307,7 +319,7 @@ class PMCCCleanConfig:
 
     @property
     def use_alpha_jump(self) -> bool:
-        if self._is_c18_family or self.arm in ("k5_no_jump", "f5_no_jump", "g5_no_jump", "h4_no_jump"):
+        if self._is_v_family or self._is_c18_family or self.arm in ("k5_no_jump", "f5_no_jump", "g5_no_jump", "h4_no_jump"):
             return False
         return self._is_c14_family or self._is_c13_family or self.arm in (
             "c3_clean_3step",
@@ -385,7 +397,12 @@ class PMCCCleanConfig:
 
     @property
     def use_c14_inv_phys(self) -> bool:
-        return self._is_c14_family and (not self._is_c17_family) and (self.arm not in ("f2_no_inv_phys", "g2_no_inv_phys"))
+        return (
+            self._is_c14_family
+            and (not self._is_c17_family)
+            and (not self._is_v_family)
+            and (self.arm not in ("f2_no_inv_phys", "g2_no_inv_phys"))
+        )
 
     @property
     def use_live_bptt_seq(self) -> bool:
@@ -432,7 +449,7 @@ class PMCCCleanConfig:
 
     @property
     def log_std_max(self) -> float:
-        return 1.5 if (self.no_pess or self.use_alpha_jump or self._is_c18_family) else 0.65
+        return 1.5 if (self.no_pess or self.use_alpha_jump or self._is_c18_family or self._is_v_family) else 0.65
 
 
 # =============================================================================
@@ -1056,6 +1073,43 @@ class CleanMultiHorizonCritic(nn.Module):
         inv_err = 1.0 / (boot_err + subopt_err + drift_err + pos_lag_sq + 0.08)
         return inv_err / torch.sum(inv_err, dim=-1, keepdim=True)
 
+    def pure_inverse_mse_weights(
+        self,
+        td_innov_sq: torch.Tensor,
+        boot_ep_sq_vec: torch.Tensor,
+        y_all: torch.Tensor,
+        subopt_bias_sq: torch.Tensor,
+        alive_vec: torch.Tensor,
+        steps_vec: torch.Tensor,
+        gamma: float,
+        s_reg: torch.Tensor,
+    ) -> torch.Tensor:
+        """
+        Zero-Magic-Constant Inverse-MSE Multi-Horizon Bellman Fusion (`v2_zero_const_asym` / `v3_zero_const_vsub`):
+          - Every term is in exact `Return^2` units (`Return^2` cancels out identically under normalization):
+            1. Bootstrap variance: `gamma^{2n} * alive_n * (sigma_td^2 + (Q_1(s_{t+n}) - Q_2(s_{t+n}))^2)`
+            2. Accumulated innovation variance: `(1 - gamma^{2(n-1)}) * sigma_td^2`
+            3. Downward bootstrap-lag bias^2: `ReLU(max_m(Y_m - sigma_mc(m)) - Y_n)^2`
+            4. Off-policy drop bias^2 (`Y_n < Y_1` only; identically `0` on breakthroughs `Y_n >= Y_1` and `0` action-shift penalty!)
+        """
+        y_1 = y_all[:, 0:1]
+        steps_m1 = torch.clamp(steps_vec - 1.0, min=0.0)
+        gamma2n = gamma ** (2.0 * steps_vec)
+        var_acc = 1.0 - (gamma ** (2.0 * steps_m1))
+
+        boot_var = gamma2n * alive_vec * (td_innov_sq + boot_ep_sq_vec)
+        mc_var = var_acc * td_innov_sq
+        sigma_mc = torch.sqrt(mc_var + 1e-8)
+
+        y_debiased = torch.maximum(y_1, y_all - sigma_mc)
+        y_star = y_debiased.max(dim=-1, keepdim=True).values
+        lag_bias_sq = F.relu(y_star - y_all).pow(2)
+
+        eps_sq = (s_reg / float(self.num_bins)).pow(2)
+        mse_n = boot_var + mc_var + lag_bias_sq + subopt_bias_sq + eps_sq
+        inv_mse = 1.0 / mse_n
+        return inv_mse / torch.sum(inv_mse, dim=-1, keepdim=True)
+
 
 # =============================================================================
 # Fast TorchJIT CPU Evaluator (`1.86e-8` Exact Train-Test Parity, `0` Sys2 Overhead)
@@ -1468,6 +1522,15 @@ def train_pmcc_clean(
 
     idx05, idx95 = max(0, int(0.05 * (B - 1))), min(B - 1, int(0.95 * (B - 1)))
     mid_idx = B // 2
+    b_rec_cnt = int(round(B * cfg.recent_batch_frac))
+    b_uni_cnt = B - b_rec_cnt
+    is_uni_col = torch.cat(
+        [
+            torch.ones((b_uni_cnt, 1), dtype=torch.float32, device=device),
+            torch.zeros((b_rec_cnt, 1), dtype=torch.float32, device=device),
+        ],
+        dim=0,
+    )
     ret_scale_ema = torch.tensor(1.0, dtype=torch.float32, device=device)
     mad_2std_ema = torch.tensor(1.0, dtype=torch.float32, device=device)
     dev_step_ema = torch.tensor(0.15, dtype=torch.float32, device=device)
@@ -1652,7 +1715,8 @@ def train_pmcc_clean(
                         ab_st, ab_det, _, lstd_boot = actor_ema.sample_with_centerline(s_boot_all)
                         ev_boot = critic_targ.evaluate(s_boot_all, ab_st, val_dist, s_base)
                         v_1, v_low, v_high, v_end = ev_boot["q_min"].chunk(4, dim=0)
-
+                        bep1, bepl, beph, bepe = (ev_boot["q_max"] - ev_boot["q_min"]).pow(2).chunk(4, dim=0)
+                        boot_ep_sq_vec = torch.stack([bep1, bepl, beph, bepe], dim=1)
                         y_1 = batch["r_1"] + batch["disc_1"] * v_1
                         y_low = h_low["r"] + h_low["disc"] * v_low
                         y_high = h_high["r"] + h_high["disc"] * v_high
@@ -1718,10 +1782,46 @@ def train_pmcc_clean(
                         0.12,
                         1.20,
                     )
-                    if cfg.use_direct_policy_agreement:
+                    if cfg.use_zero_const_mse:
+                        y_1_col = y_all[:, 0:1]
+                        q0_ep_sq = (ev_q0["q_max"].detach() - ev_q0["q_min"].detach()).pow(2)
+                        td1_res_sq = (y_1 - ev_q0["q_mean"].detach()).pow(2)
+                        td_med_sq = torch.sort(td1_res_sq).values[mid_idx]
+                        td_innov_sq = (td_med_sq + q0_ep_sq).unsqueeze(-1)
+                        is_drop = (y_all < y_1_col).float()
+                        if cfg.arm == "v2_zero_const_asym":
+                            subopt_bias_sq = is_uni_col * F.relu(y_1_col - y_all).pow(2)
+                        else:
+                            a_stored_3 = torch.cat([batch["a_c1"], batch["a_clow"], batch["a_chigh"]], dim=0)
+                            ev_st = critic_targ.evaluate(s_boot_all[: 3 * B], a_stored_3, val_dist, s_base)
+                            v_boot_3 = torch.cat([v_1, v_low, v_high], dim=0)
+                            dv_1, dv_l, dv_h = F.relu(v_boot_3 - ev_st["q_min"]).chunk(3, dim=0)
+                            w1_c = batch["v_c1"]
+                            wl_c = batch["v_clow"] * (steps_vec[:, 2] > (steps_vec[:, 1] + 0.5)).float()
+                            wh_c = batch["v_chigh"] * (steps_vec[:, 3] > (steps_vec[:, 2] + 0.5)).float()
+                            dv_m0 = torch.zeros_like(dv_1)
+                            dv_m1 = (steps_vec[:, 1] > 1.5).float() * w1_c * dv_1
+                            dv_m2 = (steps_vec[:, 2] > 1.5).float() * (w1_c * dv_1 + wl_c * dv_l) / (w1_c + wl_c + 1e-6)
+                            dv_m3 = (steps_vec[:, 3] > 1.5).float() * (w1_c * dv_1 + wl_c * dv_l + wh_c * dv_h) / (
+                                w1_c + wl_c + wh_c + 1e-6
+                            )
+                            dv_vec = torch.stack([dv_m0, dv_m1, dv_m2, dv_m3], dim=1)
+                            h_eff_sub = (1.0 - (cfg.gamma ** steps_m1)) / max(1.0 - cfg.gamma, 1e-4)
+                            subopt_bias_sq = is_drop * (h_eff_sub * dv_vec).pow(2)
+                        w_d = critic.pure_inverse_mse_weights(
+                            td_innov_sq,
+                            boot_ep_sq_vec,
+                            y_all,
+                            subopt_bias_sq,
+                            alive_vec,
+                            steps_vec,
+                            cfg.gamma,
+                            s_base,
+                        )
+                    elif cfg.use_direct_policy_agreement:
                         det_3 = ab_det[: 3 * B]
                         a_stored_3 = torch.cat([batch["a_c1"], batch["a_clow"], batch["a_chigh"]], dim=0)
-                        if cfg.arm == "j2_no_exact_dpol":
+                        if cfg.arm in ("j2_no_exact_dpol", "v1_proven_core"):
                             d_s1 = torch.zeros((B,), dtype=det_3.dtype, device=det_3.device)
                             d_slow = d_s1
                             d_shigh = d_s1
@@ -2251,7 +2351,7 @@ def train_pmcc_clean(
 
     hist_obs_env = np.repeat(obs_np[:, None, :], W, axis=1)
     hist_act_env = np.zeros((N_envs, W - 1, act_dim), dtype=np.float32)
-    if (cfg.clean_credit_and_scale or cfg.use_alpha_jump or cfg._is_c18_family) and N_envs > 1:
+    if (cfg.clean_credit_and_scale or cfg.use_alpha_jump or cfg._is_c18_family or cfg._is_v_family) and N_envs > 1:
         # Parameter-free log-spaced persistence `tau_i in [1, 16]` (`rho_i = 1 - 1/tau_i`)
         taus = np.geomspace(1.0, 16.0, N_envs).astype(np.float32)[:, None]
         ar_rhos = (1.0 - 1.0 / taus).astype(np.float32)
