@@ -115,6 +115,13 @@ VALID_CLEAN_ARMS = (
     "w3_no_mve_rollout",
     "w4_no_curiosity",
     "w5_1step_bellman",
+    # Drop-Only Asymmetric Memory + Unpenalized MVE Representation-Value Core (`v5`) & Wave-3 Knockouts (`x1..x5`):
+    "v5_rep_val_clean",
+    "x1_no_v_rep",
+    "x2_no_old_asym",
+    "x3_no_mve_rollout",
+    "x4_no_curiosity",
+    "x5_1step_bellman",
 )
 
 
@@ -227,6 +234,17 @@ class PMCCCleanConfig:
         )
 
     @property
+    def _is_v5_family(self) -> bool:
+        return self.arm in (
+            "v5_rep_val_clean",
+            "x1_no_v_rep",
+            "x2_no_old_asym",
+            "x3_no_mve_rollout",
+            "x4_no_curiosity",
+            "x5_1step_bellman",
+        )
+
+    @property
     def _is_v4_family(self) -> bool:
         return self.arm in (
             "v4_rep_val_final",
@@ -239,7 +257,11 @@ class PMCCCleanConfig:
 
     @property
     def _is_v_family(self) -> bool:
-        return self._is_v4_family or self.arm in ("v1_proven_core", "v2_zero_const_asym", "v3_zero_const_vsub")
+        return (
+            self._is_v5_family
+            or self._is_v4_family
+            or self.arm in ("v1_proven_core", "v2_zero_const_asym", "v3_zero_const_vsub")
+        )
 
     @property
     def use_zero_const_mse(self) -> bool:
@@ -247,7 +269,7 @@ class PMCCCleanConfig:
 
     @property
     def use_plateau_curiosity(self) -> bool:
-        if self.arm == "w4_no_curiosity":
+        if self.arm in ("w4_no_curiosity", "x4_no_curiosity"):
             return False
         return self.arm == "c16_curiosity" or self._is_v_family or (self._is_c18_family and self.arm != "j4_no_curiosity_gate")
 
@@ -414,7 +436,7 @@ class PMCCCleanConfig:
     @property
     def use_c14_v_rep_grad(self) -> bool:
         return self._is_c14_family and (
-            self.arm not in ("f1_no_v_rep", "g1_no_v_rep", "h1_no_v_rep", "j1_no_v_rep", "w1_no_v_rep")
+            self.arm not in ("f1_no_v_rep", "g1_no_v_rep", "h1_no_v_rep", "j1_no_v_rep", "w1_no_v_rep", "x1_no_v_rep")
         )
 
     @property
@@ -457,6 +479,7 @@ class PMCCCleanConfig:
             "h5_no_mve_rollout",
             "j3_no_live_bptt",
             "w3_no_mve_rollout",
+            "x3_no_mve_rollout",
         )
 
     @property
@@ -1151,6 +1174,7 @@ class CleanMultiHorizonCritic(nn.Module):
         steps_vec: torch.Tensor,
         gamma: float,
         s_reg: torch.Tensor,
+        include_old_plateau: bool = True,
     ) -> torch.Tensor:
         """
         Action-Penalty-Free Asymmetric On-Policy Window / Lifetime-Memory Horizon Precision (`v4_rep_val_final`):
@@ -1189,7 +1213,7 @@ class CleanMultiHorizonCritic(nn.Module):
             2.20 * neg_drop * (0.15 + 0.45 * raw_dev_vec + 0.35 * ex_dev_vec), max=3.50
         ) + old_drop_err
         subopt_err = torch.where(alive_vec > 0.5, alive_subopt, crash_subopt)
-        old_plateau_err = 0.75 * nonbreak_gate * is_old_vec * var_acc
+        old_plateau_err = (0.75 * nonbreak_gate * is_old_vec * var_acc) if include_old_plateau else 0.0
 
         inv_err = 1.0 / (boot_err + subopt_err + old_plateau_err + pos_lag_sq + 0.08)
         return inv_err / torch.sum(inv_err, dim=-1, keepdim=True)
@@ -1871,13 +1895,15 @@ def train_pmcc_clean(
                         0.12,
                         1.20,
                     )
-                    if cfg._is_v4_family:
-                        if cfg.arm == "w5_1step_bellman":
+                    if cfg._is_v4_family or cfg._is_v5_family:
+                        if cfg.arm in ("w5_1step_bellman", "x5_1step_bellman"):
                             w_d = torch.zeros_like(y_all)
                             w_d[:, 0] = 1.0
                         else:
                             is_old_c = (
-                                torch.zeros_like(batch["is_old"]) if cfg.arm == "w2_no_old_asym" else batch["is_old"]
+                                torch.zeros_like(batch["is_old"])
+                                if cfg.arm in ("w2_no_old_asym", "x2_no_old_asym")
+                                else batch["is_old"]
                             )
                             w_d = critic.scalefree_asymmetric_memory_weights(
                                 sig_boot_sq,
@@ -1890,6 +1916,7 @@ def train_pmcc_clean(
                                 steps_vec,
                                 cfg.gamma,
                                 s_base,
+                                include_old_plateau=cfg._is_v4_family,
                             )
                     elif cfg.use_zero_const_mse:
                         y_1_col = y_all[:, 0:1]
