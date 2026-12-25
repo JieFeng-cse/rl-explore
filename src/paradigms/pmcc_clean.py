@@ -108,6 +108,13 @@ VALID_CLEAN_ARMS = (
     "v1_proven_core",
     "v2_zero_const_asym",
     "v3_zero_const_vsub",
+    # Unified Action-Penalty-Free Representation + Asymmetric Memory Value Core (`v4`) & Wave-3 Knockouts (`w1..w5`):
+    "v4_rep_val_final",
+    "w1_no_v_rep",
+    "w2_no_old_asym",
+    "w3_no_mve_rollout",
+    "w4_no_curiosity",
+    "w5_1step_bellman",
 )
 
 
@@ -220,8 +227,19 @@ class PMCCCleanConfig:
         )
 
     @property
+    def _is_v4_family(self) -> bool:
+        return self.arm in (
+            "v4_rep_val_final",
+            "w1_no_v_rep",
+            "w2_no_old_asym",
+            "w3_no_mve_rollout",
+            "w4_no_curiosity",
+            "w5_1step_bellman",
+        )
+
+    @property
     def _is_v_family(self) -> bool:
-        return self.arm in ("v1_proven_core", "v2_zero_const_asym", "v3_zero_const_vsub")
+        return self._is_v4_family or self.arm in ("v1_proven_core", "v2_zero_const_asym", "v3_zero_const_vsub")
 
     @property
     def use_zero_const_mse(self) -> bool:
@@ -229,6 +247,8 @@ class PMCCCleanConfig:
 
     @property
     def use_plateau_curiosity(self) -> bool:
+        if self.arm == "w4_no_curiosity":
+            return False
         return self.arm == "c16_curiosity" or self._is_v_family or (self._is_c18_family and self.arm != "j4_no_curiosity_gate")
 
     @property
@@ -393,7 +413,9 @@ class PMCCCleanConfig:
 
     @property
     def use_c14_v_rep_grad(self) -> bool:
-        return self._is_c14_family and (self.arm not in ("f1_no_v_rep", "g1_no_v_rep", "h1_no_v_rep", "j1_no_v_rep"))
+        return self._is_c14_family and (
+            self.arm not in ("f1_no_v_rep", "g1_no_v_rep", "h1_no_v_rep", "j1_no_v_rep", "w1_no_v_rep")
+        )
 
     @property
     def use_c14_inv_phys(self) -> bool:
@@ -428,7 +450,14 @@ class PMCCCleanConfig:
 
     @property
     def use_mve_actor_rollout(self) -> bool:
-        return self.arm not in ("k6_no_mve_rollout", "f6_no_mve_rollout", "g6_no_mve_rollout", "h5_no_mve_rollout", "j3_no_live_bptt")
+        return self.arm not in (
+            "k6_no_mve_rollout",
+            "f6_no_mve_rollout",
+            "g6_no_mve_rollout",
+            "h5_no_mve_rollout",
+            "j3_no_live_bptt",
+            "w3_no_mve_rollout",
+        )
 
     @property
     def track_pol_arc(self) -> bool:
@@ -1110,6 +1139,61 @@ class CleanMultiHorizonCritic(nn.Module):
         inv_mse = 1.0 / mse_n
         return inv_mse / torch.sum(inv_mse, dim=-1, keepdim=True)
 
+    def scalefree_asymmetric_memory_weights(
+        self,
+        sig_boot_sq: torch.Tensor,
+        raw_var_z: torch.Tensor,
+        y_all: torch.Tensor,
+        raw_dev_vec: torch.Tensor,
+        ex_dev_vec: torch.Tensor,
+        is_old_col: torch.Tensor,
+        alive_vec: torch.Tensor,
+        steps_vec: torch.Tensor,
+        gamma: float,
+        s_reg: torch.Tensor,
+    ) -> torch.Tensor:
+        """
+        Action-Penalty-Free Asymmetric On-Policy Window / Lifetime-Memory Horizon Precision (`v4_rep_val_final`):
+          - ZERO action-shift penalty (`0` `||a_today - a_old||`, `0` `d_pol`, `0` `det_act_buf`), ZERO clock timers, ZERO `pol_arc`.
+          - Recent on-policy window (`is_old == 0`, `60%+` of batch): full multi-horizon `{1, n_low, n_high, L_rem}` targets
+            (trusts both positive multi-step breakthroughs and deterministic multi-step crashes; downweights only
+            collection-time exploration stumbles `raw_dev_vec`, `ex_dev_vec` when `Y_n < Y_1`).
+          - Historical lifetime memory (`is_old == 1`, `<40%` of batch, `t_idx < rec_lo`): preserves positive multi-step
+            breakthroughs (`Y_n > Y_1`, Bellman optimality lower bound) while falling back to off-policy-exact `1`-step
+            Bellman `Y_1` on historical suboptimal drops (`Y_n < Y_1`) and flat historical plateaus.
+        """
+        inv_s = 1.0 / s_reg
+        y_1 = y_all[:, 0:1]
+        neg_drop = F.relu(y_1 - y_all) * inv_s
+
+        steps_m1 = torch.clamp(steps_vec - 1.0, min=0.0)
+        gamma2n = gamma ** (2.0 * steps_vec)
+        var_acc = 1.0 - (gamma ** (2.0 * steps_m1))
+        is_old_vec = is_old_col * (steps_vec > 1.5).to(y_all.dtype)
+
+        sigma_z = torch.sqrt(raw_var_z + (0.04 * s_reg).pow(2)).unsqueeze(-1)
+        sigma_delta = sigma_z * torch.sqrt(torch.clamp(var_acc, min=0.0))
+        z_pos = (y_all - y_1) / (sigma_delta + 0.04 * s_reg + 1e-6)
+
+        trust_vec = torch.exp(-0.20 * ex_dev_vec)
+        trusted_gain = trust_vec * F.relu(y_all - y_1 - 0.20 * sigma_delta)
+        trusted_y = y_1 + trusted_gain
+        y_best = trusted_y.max(dim=-1, keepdim=True).values
+        pos_lag_sq = torch.clamp(((y_best - trusted_y) * inv_s).pow(2), max=1.60)
+
+        nonbreak_gate = 0.20 + 0.80 * torch.sigmoid(2.0 * (1.0 - z_pos))
+        boot_err = gamma2n * alive_vec * sig_boot_sq.unsqueeze(-1) + 0.18 * var_acc
+        old_drop_err = 2.20 * is_old_vec * neg_drop * (1.0 + neg_drop)
+        crash_subopt = 2.20 * neg_drop * raw_dev_vec + old_drop_err
+        alive_subopt = torch.clamp(
+            2.20 * neg_drop * (0.15 + 0.45 * raw_dev_vec + 0.35 * ex_dev_vec), max=3.50
+        ) + old_drop_err
+        subopt_err = torch.where(alive_vec > 0.5, alive_subopt, crash_subopt)
+        old_plateau_err = 0.75 * nonbreak_gate * is_old_vec * var_acc
+
+        inv_err = 1.0 / (boot_err + subopt_err + old_plateau_err + pos_lag_sq + 0.08)
+        return inv_err / torch.sum(inv_err, dim=-1, keepdim=True)
+
 
 # =============================================================================
 # Fast TorchJIT CPU Evaluator (`1.86e-8` Exact Train-Test Parity, `0` Sys2 Overhead)
@@ -1249,6 +1333,7 @@ def sample_scalefree_batch(
     )
     t_idx = torch.cat([t_uni, t_rec], dim=0)
     age_env_steps = torch.clamp(buf.ptr_f32_gpu - t_idx.float(), min=0.0) * float(buf.num_envs)
+    is_old = (t_idx.to(torch.float64) < buf.rec_lo_f64_gpu).to(torch.float32).unsqueeze(-1)
 
     s = buf.ep_start[env_idx, t_idx]
     e = torch.minimum(buf.ep_end[env_idx, t_idx], buf.max_ptr_gpu)
@@ -1325,6 +1410,7 @@ def sample_scalefree_batch(
         "seq_obs": seq_obs,
         "seq_act": seq_act,
         "age_env_steps": age_env_steps,
+        "is_old": is_old,
         "pol_arc": pol_arc,
         "valid_phys": valid_phys,
         "fut_rew": fut_rew,
@@ -1637,7 +1723,10 @@ def train_pmcc_clean(
                 + z3.var(dim=0, unbiased=False).mean(dim=-1)
             ) / 3.0
 
-        q_phys_mean = g_ens.mean(dim=0)
+        if cfg._is_v4_family and M >= 2:
+            q_phys_mean = 0.75 * torch.minimum(g_ens[0], g_ens[1]) + 0.25 * g_ens.mean(dim=0)
+        else:
+            q_phys_mean = g_ens.mean(dim=0)
         inv_s = 1.0 / torch.clamp(norm_scale, min=0.05)
         dyn_var = ((g_ens[0] - g_ens[1]) * inv_s).pow(2) if M >= 2 else torch.zeros_like(q_phys_mean)
         q_phys_var = dyn_var + (vd_mean * inv_s).pow(2) + (disagree / (encoder.sphere_radius ** 2))
@@ -1782,7 +1871,27 @@ def train_pmcc_clean(
                         0.12,
                         1.20,
                     )
-                    if cfg.use_zero_const_mse:
+                    if cfg._is_v4_family:
+                        if cfg.arm == "w5_1step_bellman":
+                            w_d = torch.zeros_like(y_all)
+                            w_d[:, 0] = 1.0
+                        else:
+                            is_old_c = (
+                                torch.zeros_like(batch["is_old"]) if cfg.arm == "w2_no_old_asym" else batch["is_old"]
+                            )
+                            w_d = critic.scalefree_asymmetric_memory_weights(
+                                sig_boot_sq,
+                                raw_var_z_0,
+                                y_all,
+                                raw_dev_vec,
+                                ex_dev_vec,
+                                is_old_c,
+                                alive_vec,
+                                steps_vec,
+                                cfg.gamma,
+                                s_base,
+                            )
+                    elif cfg.use_zero_const_mse:
                         y_1_col = y_all[:, 0:1]
                         q0_ep_sq = (ev_q0["q_max"].detach() - ev_q0["q_min"].detach()).pow(2)
                         td1_res_sq = (y_1 - ev_q0["q_mean"].detach()).pow(2)
@@ -2189,7 +2298,7 @@ def train_pmcc_clean(
                     sig_q_sq = ev_act_q["ens_var"].detach() + 2e-4
                     sig_p_sq = var_phys_2b.detach() + 2e-4
                     raw_lam = sig_q_sq / (sig_q_sq + sig_p_sq)
-                    if cfg._is_c17_family:
+                    if cfg._is_c17_family or cfg._is_v4_family:
                         lam_2b = torch.clamp(raw_lam, max=0.65)
                     elif cfg.no_pess:
                         lam_2b = raw_lam
