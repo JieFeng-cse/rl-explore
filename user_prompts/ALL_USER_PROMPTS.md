@@ -1,7 +1,7 @@
 # All User Prompts — RL Exploration & PMCC Evolution
 
 - **Conversation ID:** `f5dfc86f-78b7-41e9-8f9b-77d419602335`
-- **Total Explicit User Prompts:** `235`
+- **Total Explicit User Prompts:** `239`
 
 ---
 
@@ -949,3 +949,19 @@ any bad news
 ### Prompt #235 (`2026-12-25T20:09:11Z`, step `4820`)
 
 card 6 not used
+
+### Prompt #236 (`2026-12-25T20:11:29Z`, step `4838`)
+
+can 1 and 2 be fixed?
+
+### Prompt #237 (`2026-12-25T20:12:46Z`, step `4846`)
+
+are the solutions principled
+
+### Prompt #238 (`2026-12-25T20:23:37Z`, step `4848`)
+
+you can reason and think about the trade offs, and does the loss controllable, if the benefit is larger, we can move on
+
+### Prompt #239 (`2026-12-25T20:24:25Z`, step `4852`)
+
+the overall inference speed of our algorithm is good right?

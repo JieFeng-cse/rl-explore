@@ -1408,5 +1408,29 @@
     "step_index": 4820,
     "created_at": "2026-12-25T20:09:11Z",
     "prompt": "card 6 not used"
+  },
+  {
+    "prompt_number": 236,
+    "step_index": 4838,
+    "created_at": "2026-12-25T20:11:29Z",
+    "prompt": "can 1 and 2 be fixed?"
+  },
+  {
+    "prompt_number": 237,
+    "step_index": 4846,
+    "created_at": "2026-12-25T20:12:46Z",
+    "prompt": "are the solutions principled"
+  },
+  {
+    "prompt_number": 238,
+    "step_index": 4848,
+    "created_at": "2026-12-25T20:23:37Z",
+    "prompt": "you can reason and think about the trade offs, and does the loss controllable, if the benefit is larger, we can move on"
+  },
+  {
+    "prompt_number": 239,
+    "step_index": 4852,
+    "created_at": "2026-12-25T20:24:25Z",
+    "prompt": "the overall inference speed of our algorithm is good right?"
   }
 ]
