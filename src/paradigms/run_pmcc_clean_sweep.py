@@ -253,6 +253,7 @@ def main() -> None:
             "evolve_v6_wave3",
             "evolve_v7_wave3",
             "evolve_v9_principled",
+            "evolve_v10_clean_opt",
             "heldout_2026_hard",
         ),
     )
@@ -624,6 +625,45 @@ def main() -> None:
                     jobs.append((arm, ext_t, s, 2_000_000, 250_000, 128, 0.125, args.batch_size, 2))
         tasks = canon_order + ext_priority
         summary_out = root / "results" / "pmcc_v9_principled_summary.json"
+    elif args.mode == "evolve_v10_clean_opt":
+        default_arms = ["v10_pmcc_clean_opt", "m1_opt_averaging"]
+        arms = [x.strip() for x in args.arms.split(",") if x.strip()] if args.arms else default_arms
+        canon_order = [
+            "humanoid",
+            "dmc_humanoid_walk",
+            "walker2d_posonly",
+            "hopper_delayed50",
+            "halfcheetah_latentphys",
+            "mw_peg_insert",
+            "mw_drawer_open",
+            "dmc_cartpole_sparse",
+        ]
+        ext_priority = [
+            "adroit_hand_door",
+            "ms3_stack_cube",
+            "ms3_peg_insert_side",
+            "ms3_pick_cube",
+            "ms3_unitree_g1_transport_box",
+            "ms3_unitree_g1_place_apple",
+        ]
+        # 1. Both `v10_pmcc_clean_opt` and `m1_opt_averaging` head-to-head on `adroit_hand_door` (6 slots)
+        for arm in arms:
+            for s in (0, 1, 2):
+                jobs.append((arm, "adroit_hand_door", s, 2_000_000, 250_000, 32, 0.25, args.batch_size, 1))
+        # 2. `v10_pmcc_clean_opt` full canonical 8-task + 2M robotics verification (deduplicated automatically for `m1_opt_averaging`)
+        for arm in arms:
+            for task in canon_order:
+                spec = TASK_SPECS[task]
+                for s in (0, 1, 2):
+                    jobs.append((arm, task, s, int(spec.budget_steps), int(spec.eval_interval), 8, 0.125, args.batch_size, 1))
+        for arm in arms:
+            for ext_t in ext_priority:
+                if ext_t == "adroit_hand_door":
+                    continue
+                for s in (0, 1, 2):
+                    jobs.append((arm, ext_t, s, 2_000_000, 250_000, 128, 0.125, args.batch_size, 2))
+        tasks = canon_order + ext_priority
+        summary_out = root / "results" / "pmcc_v10_clean_opt_summary.json"
     elif args.mode in ("extreme_c14_full", "evolve_c17_bptt", "evolve_c18_clean_fp", "evolve_v4_wave3", "evolve_v5_wave3", "evolve_v6_wave3", "evolve_v7_wave3"):
         if args.mode == "evolve_v7_wave3":
             main_arm = "v7_pmcc_final"

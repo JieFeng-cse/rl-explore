@@ -147,6 +147,7 @@ VALID_CLEAN_ARMS = (
     "m2_expl_exploit",
     "m3_schedule_free",
     "v9_pmcc_principled",
+    "v10_pmcc_clean_opt",
 )
 
 
@@ -265,11 +266,12 @@ class PMCCCleanConfig:
             "m2_expl_exploit",
             "m3_schedule_free",
             "v9_pmcc_principled",
+            "v10_pmcc_clean_opt",
         )
 
     @property
     def use_opt_horizon_averaging(self) -> bool:
-        return self.arm in ("m1_opt_averaging", "v9_pmcc_principled")
+        return self.arm in ("m1_opt_averaging", "v9_pmcc_principled", "v10_pmcc_clean_opt")
 
     @property
     def use_expl_exploit_coupling(self) -> bool:
@@ -278,6 +280,14 @@ class PMCCCleanConfig:
     @property
     def use_schedule_free_actor(self) -> bool:
         return self.arm in ("m3_schedule_free", "v9_pmcc_principled")
+
+    @property
+    def use_passive_polyak_eval(self) -> bool:
+        return self.arm == "v10_pmcc_clean_opt"
+
+    @property
+    def use_conservative_saddle_extract(self) -> bool:
+        return self.arm == "v10_pmcc_clean_opt"
 
     @property
     def _is_v7_family(self) -> bool:
@@ -1845,6 +1855,7 @@ def train_pmcc_clean(
         s_dim, pd_dim, act_dim, cfg.control_hidden_dim, cfg.num_blocks, cfg.log_std_min, cfg.log_std_max
     ).to(device)
     actor_ema = copy.deepcopy(actor).to(device).requires_grad_(False)
+    actor_polyak = copy.deepcopy(actor).to(device).requires_grad_(False) if cfg.use_passive_polyak_eval else None
 
     log_alpha = nn.Parameter(torch.tensor([math.log(cfg.init_alpha)], dtype=torch.float32, device=device))
     targ_ent_per_dim = max(
@@ -1869,7 +1880,13 @@ def train_pmcc_clean(
     all_enc_params = stem_params + head_enc_params
     crit_params = list(critic.parameters())
     actor_params = list(actor.parameters())
-    frozen_for_actor = all_enc_params + crit_params + list(critic_targ.parameters()) + list(actor_ema.parameters())
+    frozen_for_actor = (
+        all_enc_params
+        + crit_params
+        + list(critic_targ.parameters())
+        + list(actor_ema.parameters())
+        + (list(actor_polyak.parameters()) if actor_polyak is not None else [])
+    )
 
     enc_opt = torch.optim.AdamW(
         [
@@ -1889,6 +1906,7 @@ def train_pmcc_clean(
     enc_p_t, enc_tp_t = tuple(encoder.parameters()), tuple(enc_targ.parameters())
     crit_p_t, crit_tp_t = tuple(critic.parameters()), tuple(critic_targ.parameters())
     actor_p_t, actor_ema_p_t = tuple(actor.parameters()), tuple(actor_ema.parameters())
+    actor_polyak_p_t = tuple(actor_polyak.parameters()) if actor_polyak is not None else ()
     actor_z_t = tuple(p.detach().clone() for p in actor_p_t) if cfg.use_schedule_free_actor else ()
     sf_step = torch.zeros((), dtype=torch.float32, device=device)
     sf_wsum = torch.zeros((), dtype=torch.float32, device=device)
@@ -2794,6 +2812,16 @@ def train_pmcc_clean(
                     w_break = F.relu(z_break) / (1.0 + F.relu(z_break))
                     jump_frac = (w_break > 0.0).float().mean()
                 jump_loss = 0.5 * (w_break * (pi_det - a_0).pow(2).mean(dim=-1)).mean()
+            elif cfg.use_conservative_saddle_extract:
+                with torch.no_grad():
+                    q_rep_cons = torch.minimum(y_mix, ev_q0["q_min"].detach())
+                    q_det_opt = torch.maximum(j_det_c.detach(), ev_act_q["q_max"][B:].detach()) + 2.0 * torch.sqrt(
+                        ev_act_q["raw_var_z"][B:].detach() + 1e-6
+                    )
+                    z_break = (q_rep_cons - q_det_opt) / denom
+                    w_break = F.relu(z_break) / (1.0 + F.relu(z_break))
+                    jump_frac = (w_break > 0.0).float().mean()
+                jump_loss = 0.5 * (w_break * (pi_det - a_0).pow(2).mean(dim=-1)).mean()
             else:
                 jump_loss = torch.zeros((), dtype=torch.float32, device=device)
                 jump_frac = torch.zeros((), dtype=torch.float32, device=device)
@@ -2833,6 +2861,9 @@ def train_pmcc_clean(
                 p.requires_grad_(False)
             for p in actor_ema.parameters():
                 p.requires_grad_(False)
+            if actor_polyak is not None:
+                for p in actor_polyak.parameters():
+                    p.requires_grad_(False)
             with torch.no_grad():
                 if cfg.track_pol_arc:
                     diff_sq = torch.zeros((), dtype=torch.float32, device=device)
@@ -2843,6 +2874,13 @@ def train_pmcc_clean(
                     cum_pol_travel.add_(cfg.actor_ema_tau * torch.sqrt(diff_sq / (norm_sq + 1e-8)))
                 if not cfg.use_schedule_free_actor:
                     torch._foreach_lerp_(actor_ema_p_t, actor_p_t, cfg.actor_ema_tau)
+                if cfg.use_passive_polyak_eval:
+                    sf_step.add_(1.0)
+                    sf_wt = sf_step.pow(2.0)
+                    sf_wsum.add_(sf_wt)
+                    sf_ct = torch.clamp(sf_wt / sf_wsum, min=8e-4)
+                    for p_pol, p_a in zip(actor_polyak_p_t, actor_p_t):
+                        p_pol.lerp_(p_a, sf_ct)
 
             eff_targ_ent = (targ_ent_per_dim + 0.35 * plateau_gate) if cfg.use_expl_exploit_coupling else targ_ent_per_dim
             alpha_loss = -(log_alpha * (mean_lp.detach() + eff_targ_ent)).mean()
@@ -2909,8 +2947,9 @@ def train_pmcc_clean(
     t0 = time.perf_counter()
 
     def do_eval(step_num: int) -> Dict[str, Any]:
+        eval_actor_net = actor_polyak if (actor_polyak is not None) else actor_ema
         ev_act = FastCPUPMCCCleanEvalActor(
-            enc_targ, actor_ema, obs_rms, delta_rms, obs_dim, act_dim, W, cfg.obs_clip, cfg.delta_clip
+            enc_targ, eval_actor_net, obs_rms, delta_rms, obs_dim, act_dim, W, cfg.obs_clip, cfg.delta_clip
         )
         ev = evaluate_policy(task_id, ev_act, num_episodes=cfg.eval_episodes)
         ev["step"] = int(step_num)
