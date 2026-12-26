@@ -95,7 +95,30 @@ def run_flagship_worker(
     register_external_runtime_hooks()
     results_root.mkdir(parents=True, exist_ok=True)
 
-    if algo in ("v8_pmcc_paramfree", "v7_pmcc_final"):
+    if algo == "pmcc_final":
+        from src.paradigms.pmcc_final import PMCCFinalConfig, train_pmcc_final
+
+        # Exact canonical 8-env, UTD=0.125, B=512 off-policy configuration (ZERO task-specific hyperparameter tuning!)
+        cfg = PMCCFinalConfig(
+            algo_name="pmcc_final",
+            batch_size=512,
+            num_envs=8,
+            update_every_env_steps=16,
+            iters_per_update=2,
+            recent_window_per_env=3_000,
+        )
+        train_pmcc_final(
+            task_id=task,
+            seed=seed,
+            cfg=cfg,
+            max_steps_override=budget,
+            eval_interval_override=eval_interval,
+            save_result=True,
+            results_root=results_root,
+            verbose=True,
+            batch_env=None,
+        )
+    elif algo in ("v8_pmcc_paramfree", "v7_pmcc_final"):
         from src.paradigms.pmcc_clean import PMCCCleanConfig, train_pmcc_clean
 
         # Exact canonical 8-env, UTD=0.125, B=512 off-policy configuration (ZERO task-specific hyperparameter tuning!)
@@ -193,15 +216,15 @@ def summarize_flagship(tasks: List[str], algos: List[str], seeds: List[int], res
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--mode", choices=("suite", "worker", "summarize"), default="suite")
-    ap.add_argument("--algo", type=str, default="v8_pmcc_paramfree")
-    ap.add_argument("--algos", type=str, default="v8_pmcc_paramfree,simbav2_sac,ppo_gae")
+    ap.add_argument("--algo", type=str, default="pmcc_final")
+    ap.add_argument("--algos", type=str, default="pmcc_final,simbav2_sac,ppo_gae")
     ap.add_argument("--task", type=str, default="hb_h1hand_walk")
     ap.add_argument("--tasks", type=str, default=None)
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--seeds", type=str, default="0,1,2")
     ap.add_argument("--budget", type=int, default=1_000_000)
     ap.add_argument("--eval-interval", type=int, default=100_000)
-    ap.add_argument("--gpus", type=str, default="0,1,2,3,7")
+    ap.add_argument("--gpus", type=str, default="0,1,2,3,6,7")
     ap.add_argument("--max-gpu-slots", type=int, default=26)
     ap.add_argument("--max-own-workers", type=int, default=27)
     ap.add_argument("--results-dir", type=str, default=str(DEFAULT_RESULTS_DIR))
