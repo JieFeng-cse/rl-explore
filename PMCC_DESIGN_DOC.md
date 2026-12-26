@@ -463,3 +463,10 @@ Across `300+` full-budget runs (`c1`–`c18`, `v1`–`v7`, Wave-3 knockouts `x1.
 
 **Takeaway on Complementarity with $\pi_1$:** $\pi_1$ solves the **top semantic layer** (multimodal action prior + multi-minute subgoal memory on top of human demonstrations), whereas our method solves the **bottom interaction & credit-assignment layer** (learning hidden physical dynamics, self-calibrating `1`-to-episode-end off-policy value, and analytic world-model policy improvement directly from raw trial-and-error). In a foundation-model stack, our multi-horizon critic + split causal world model provides a directly stronger **Value Expert + local dynamics engine** whenever demonstrations are absent, partial, or suboptimal.
 
+---
+
+## 13. Deep Dive: Exploration, Exploitation, Multi-Horizon Averaging, Loss of Detail & Schedule-Free Iterate Averaging (`v9_pmcc_principled`)
+
+See standalone design document [`EXPLORATION_EXPLOITATION_AND_HORIZON_AVERAGING.md`](EXPLORATION_EXPLOITATION_AND_HORIZON_AVERAGING.md) for the full empirical forensics of our `2,000,000`-step curves (`AdroitHandDoor`, `UnitreeG1-PlaceApple`, `UnitreeG1-TransportBox`, `StackCube`, `PegInsertSide`, `Humanoid`), the four mechanisms of detail loss under temporal/action/plateau/weight averaging, and the mathematical specification of Pillars `m1_opt_averaging`, `m2_expl_exploit`, and `m3_schedule_free` (`v9_pmcc_principled`).
+
+

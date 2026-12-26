@@ -238,3 +238,8 @@
 {"prompt_number": 238, "step_index": 4848, "created_at": "2026-12-25T20:23:37Z", "prompt": "you can reason and think about the trade offs, and does the loss controllable, if the benefit is larger, we can move on"}
 {"prompt_number": 239, "step_index": 4852, "created_at": "2026-12-25T20:24:25Z", "prompt": "the overall inference speed of our algorithm is good right?"}
 {"prompt_number": 240, "step_index": 5157, "created_at": "2026-12-26T15:19:22Z", "prompt": "progress?"}
+{"prompt_number": 241, "step_index": 5163, "created_at": "2026-12-26T15:22:08Z", "prompt": "what is the failure?"}
+{"prompt_number": 242, "step_index": 5177, "created_at": "2026-12-26T15:32:05Z", "prompt": "yes, investigate a principled fix first, that is important, I feel it is very important, exploration and exploitation is the most important trade-off for rl, and the averaging is one of our important contribution, need a proper fix"}
+{"prompt_number": 243, "step_index": 5184, "created_at": "2026-12-26T15:33:13Z", "prompt": "automatic find the fix, test the fit, is that possible for the unseen it just need to train longger, check the curve"}
+{"prompt_number": 244, "step_index": 5194, "created_at": "2026-12-26T15:36:47Z", "prompt": "for instabiity, how about schedule free adam or checkpoint averaging etc?"}
+{"prompt_number": 245, "step_index": 5216, "created_at": "2026-12-26T15:47:40Z", "prompt": "summarize your current thoughts in a doc, about exploration, exploitation, trade offs, long horizon and averaging and loss of detail etc"}

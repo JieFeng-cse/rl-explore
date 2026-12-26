@@ -252,6 +252,7 @@ def main() -> None:
             "evolve_v5_wave3",
             "evolve_v6_wave3",
             "evolve_v7_wave3",
+            "evolve_v9_principled",
             "heldout_2026_hard",
         ),
     )
@@ -567,6 +568,64 @@ def main() -> None:
                     for s in seeds:
                         jobs.append((arm, ht, s, int(sp.budget_steps), int(sp.eval_interval), 8, 0.125, args.batch_size, 1))
         summary_out = root / "results" / "pmcc_heldout_2026_hard_summary.json"
+    elif args.mode == "evolve_v9_principled":
+        from src.eval.external_robotics_generalization import EXTERNAL_SPECS
+
+        default_arms = [
+            "v9_pmcc_principled",
+            "m1_opt_averaging",
+            "m2_expl_exploit",
+            "m3_schedule_free",
+        ]
+        arms = [x.strip() for x in args.arms.split(",") if x.strip()] if args.arms else default_arms
+        canon_order = [
+            "humanoid",
+            "walker2d_posonly",
+            "dmc_humanoid_walk",
+            "hopper_delayed50",
+            "halfcheetah_latentphys",
+            "mw_peg_insert",
+            "mw_drawer_open",
+            "dmc_cartpole_sparse",
+        ]
+        ext_priority = [
+            "adroit_hand_door",
+            "ms3_unitree_g1_place_apple",
+            "ms3_unitree_g1_transport_box",
+            "ms3_stack_cube",
+            "ms3_peg_insert_side",
+            "ms3_pick_cube",
+        ]
+        # 1. Launch unified `v9_pmcc_principled` immediately across bottleneck 2M tasks + all 8 canonical tasks
+        if "v9_pmcc_principled" in arms:
+            for ext_t in ext_priority:
+                sp = EXTERNAL_SPECS[ext_t]
+                n_e = 128 if ext_t.startswith("ms3_") else 32
+                utd_e = 0.25 if ext_t.startswith("adroit_") else 0.125
+                cost_e = 1 if ext_t.startswith("adroit_") else 2
+                for s in (0, 1, 2):
+                    jobs.append(("v9_pmcc_principled", ext_t, s, int(sp.budget_steps), int(sp.eval_interval), n_e, utd_e, args.batch_size, cost_e))
+            for task in canon_order:
+                spec = TASK_SPECS[task]
+                for s in (0, 1, 2):
+                    jobs.append(("v9_pmcc_principled", task, s, int(spec.budget_steps), int(spec.eval_interval), 8, 0.125, args.batch_size, 1))
+        # 2. Isolated Pillar 2 (`m2_expl_exploit`) on `adroit_hand_door` + all isolated Pillars (`m1, m2, m3`) on all 8 canonicals
+        if "m2_expl_exploit" in arms:
+            for s in (0, 1, 2):
+                jobs.append(("m2_expl_exploit", "adroit_hand_door", s, 2_000_000, 250_000, 32, 0.25, args.batch_size, 1))
+        iso_arms = [a for a in arms if a != "v9_pmcc_principled"]
+        for task in canon_order:
+            spec = TASK_SPECS[task]
+            for arm in iso_arms:
+                for s in (0, 1, 2):
+                    jobs.append((arm, task, s, int(spec.budget_steps), int(spec.eval_interval), 8, 0.125, args.batch_size, 1))
+        for ext_t in ["ms3_stack_cube", "ms3_unitree_g1_place_apple"]:
+            sp = EXTERNAL_SPECS[ext_t]
+            for arm in iso_arms:
+                for s in (0, 1, 2):
+                    jobs.append((arm, ext_t, s, int(sp.budget_steps), int(sp.eval_interval), 128, 0.125, args.batch_size, 2))
+        tasks = canon_order + ext_priority
+        summary_out = root / "results" / "pmcc_v9_principled_summary.json"
     elif args.mode in ("extreme_c14_full", "evolve_c17_bptt", "evolve_c18_clean_fp", "evolve_v4_wave3", "evolve_v5_wave3", "evolve_v6_wave3", "evolve_v7_wave3"):
         if args.mode == "evolve_v7_wave3":
             main_arm = "v7_pmcc_final"

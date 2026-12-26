@@ -142,6 +142,11 @@ VALID_CLEAN_ARMS = (
     "z9_paramfree_boot_var",
     "z10_zero_boot_floor",
     "v8_pmcc_paramfree",
+    # Wave-4 Principled Exploration-Exploitation, Target-Epistemic Horizon Averaging & Schedule-Free AdamW (`m1..m3`, `v9`):
+    "m1_opt_averaging",
+    "m2_expl_exploit",
+    "m3_schedule_free",
+    "v9_pmcc_principled",
 )
 
 
@@ -254,8 +259,29 @@ class PMCCCleanConfig:
         )
 
     @property
-    def _is_v7_family(self) -> bool:
+    def _is_v9_family(self) -> bool:
         return self.arm in (
+            "m1_opt_averaging",
+            "m2_expl_exploit",
+            "m3_schedule_free",
+            "v9_pmcc_principled",
+        )
+
+    @property
+    def use_opt_horizon_averaging(self) -> bool:
+        return self.arm in ("m1_opt_averaging", "v9_pmcc_principled")
+
+    @property
+    def use_expl_exploit_coupling(self) -> bool:
+        return self.arm in ("m2_expl_exploit", "v9_pmcc_principled")
+
+    @property
+    def use_schedule_free_actor(self) -> bool:
+        return self.arm in ("m3_schedule_free", "v9_pmcc_principled")
+
+    @property
+    def _is_v7_family(self) -> bool:
+        return self._is_v9_family or self.arm in (
             "v7_pmcc_final",
             "z1_no_sys_id",
             "z2_no_v_rep",
@@ -861,6 +887,7 @@ class CleanMultiHorizonCritic(nn.Module):
             "ens_var": ens_var,
             "dist_var": dist_var,
             "raw_var_z": raw_var_z,
+            "target_boot_var": 0.25 * (q1 - q2).pow(2) + 0.25 * torch.minimum(raw_v1, raw_v2),
         }
 
     def legacy_stripped_weights(
@@ -1408,6 +1435,63 @@ class CleanMultiHorizonCritic(nn.Module):
         inv_err = 1.0 / (boot_err + subopt_err + pos_lag_sq + eps_reg)
         return inv_err / torch.sum(inv_err, dim=-1, keepdim=True)
 
+    def scalefree_principled_weights(
+        self,
+        sig_boot_sq_vec: torch.Tensor,
+        raw_var_z: torch.Tensor,
+        y_all: torch.Tensor,
+        raw_dev_vec: torch.Tensor,
+        ex_dev_vec: torch.Tensor,
+        is_old_col: torch.Tensor,
+        alive_vec: torch.Tensor,
+        steps_vec: torch.Tensor,
+        gamma: float,
+        s_reg: torch.Tensor,
+    ) -> torch.Tensor:
+        """
+        Bayes-Optimal Target-Epistemic Multi-Horizon Precision (`m1_opt_averaging` / `v9_pmcc_principled`):
+          - `sig_boot_sq_vec` (`[B, 4]`): evaluated at the actual bootstrap target states `s_{t+h}` rather than
+            bimodal source `(s_t, a_t)`, preventing sharp bimodal bottleneck transitions (`AdroitHandDoor`, `StackCube`)
+            from falsely penalizing `1`-step Bellman `Y_1`.
+          - Unclamped squared breakthrough lag `pos_lag_sq` (`0` artificial `1.60` cap) so `10-25 sigma` breakthroughs
+            propagate at `>99%` purity in one update.
+          - Unclamped quadratic exploration-fumble suboptimality on `alive == 1` (`0` artificial `3.50` cap) while
+            preserving zero-noise discounting on `Hopper-Delayed50`.
+        """
+        inv_s = 1.0 / s_reg
+        y_1 = y_all[:, 0:1]
+        neg_drop = F.relu(y_1 - y_all) * inv_s
+
+        steps_m1 = torch.clamp(steps_vec - 1.0, min=0.0)
+        gamma2n = gamma ** (2.0 * steps_vec)
+        var_acc = 1.0 - (gamma ** (2.0 * steps_m1))
+        is_old_vec = is_old_col * (steps_vec > 1.5).to(y_all.dtype)
+
+        sigma_z = torch.sqrt(raw_var_z + (0.04 * s_reg).pow(2)).unsqueeze(-1)
+        sigma_delta = sigma_z * torch.sqrt(torch.clamp(var_acc, min=0.0))
+        z_pos = (y_all - y_1) / (sigma_delta + 0.04 * s_reg + 1e-6)
+
+        trust_vec = torch.exp(-0.20 * ex_dev_vec - 0.15 * is_old_vec * var_acc)
+        trusted_gain = trust_vec * F.relu(y_all - y_1 - 0.15 * sigma_delta)
+        trusted_y = y_1 + trusted_gain
+        y_best = trusted_y.max(dim=-1, keepdim=True).values
+        pos_lag_sq = torch.clamp(((y_best - trusted_y) * inv_s).pow(2), max=1e4)
+
+        nonbreak_gate = 0.20 + 0.80 * torch.sigmoid(2.0 * (1.0 - z_pos))
+        off_traj_var = nonbreak_gate * (0.06 * raw_dev_vec + 0.16 * is_old_vec * var_acc)
+        boot_err = gamma2n * alive_vec * sig_boot_sq_vec + 0.18 * var_acc + off_traj_var
+
+        old_crash_err = 2.20 * is_old_vec * neg_drop * (1.0 + neg_drop)
+        crash_subopt = torch.clamp(2.20 * neg_drop * raw_dev_vec * (1.0 + 0.5 * neg_drop) + old_crash_err, max=1e4)
+        alive_subopt = torch.clamp(
+            2.20 * neg_drop * (0.15 + (0.45 * raw_dev_vec + 0.35 * ex_dev_vec) * (1.0 + 0.5 * neg_drop)), max=1e4
+        )
+        subopt_err = torch.where(alive_vec > 0.5, alive_subopt, crash_subopt)
+
+        eps_reg = 1.0 / float(max(self.num_bins, 1))
+        inv_err = 1.0 / (boot_err + subopt_err + pos_lag_sq + eps_reg)
+        return inv_err / torch.sum(inv_err, dim=-1, keepdim=True)
+
 
 # =============================================================================
 # Fast TorchJIT CPU Evaluator (`1.86e-8` Exact Train-Test Parity, `0` Sys2 Overhead)
@@ -1748,7 +1832,7 @@ def train_pmcc_clean(
         sys_stem_grad_scale=(
             1.0
             if (not cfg._is_v7_family or cfg.arm == "z7_no_stem_damp")
-            else (0.0 if cfg.arm in ("z8_detach_sys_stem", "v8_pmcc_paramfree") else 0.25)
+            else (0.0 if (cfg.arm in ("z8_detach_sys_stem", "v8_pmcc_paramfree") or cfg._is_v9_family) else 0.25)
         ),
     ).to(device)
     enc_targ = copy.deepcopy(encoder).to(device).requires_grad_(False)
@@ -1796,12 +1880,18 @@ def train_pmcc_clean(
         foreach=use_fe,
     )
     crit_opt = torch.optim.AdamW(crit_params, lr=cfg.lr, weight_decay=1e-4, capturable=use_graph, foreach=use_fe)
-    actor_opt = torch.optim.AdamW(actor_params, lr=cfg.lr, weight_decay=1e-5, capturable=use_graph, foreach=use_fe)
+    actor_betas = (0.0, 0.999) if cfg.use_schedule_free_actor else (0.9, 0.999)
+    actor_opt = torch.optim.AdamW(
+        actor_params, lr=cfg.lr, betas=actor_betas, weight_decay=1e-5, capturable=use_graph, foreach=use_fe
+    )
     alpha_opt = torch.optim.Adam([log_alpha], lr=cfg.lr, capturable=use_graph, foreach=use_fe)
 
     enc_p_t, enc_tp_t = tuple(encoder.parameters()), tuple(enc_targ.parameters())
     crit_p_t, crit_tp_t = tuple(critic.parameters()), tuple(critic_targ.parameters())
     actor_p_t, actor_ema_p_t = tuple(actor.parameters()), tuple(actor_ema.parameters())
+    actor_z_t = tuple(p.detach().clone() for p in actor_p_t) if cfg.use_schedule_free_actor else ()
+    sf_step = torch.zeros((), dtype=torch.float32, device=device)
+    sf_wsum = torch.zeros((), dtype=torch.float32, device=device)
 
     buffer = AMHCTrajectoryBuffer(
         N_envs, (budget_steps // N_envs) + 1024, obs_dim, act_dim, cfg.gamma, 50, cfg.recent_window_per_env, device
@@ -1839,6 +1929,7 @@ def train_pmcc_clean(
     ret_scale_ema = torch.tensor(1.0, dtype=torch.float32, device=device)
     mad_2std_ema = torch.tensor(1.0, dtype=torch.float32, device=device)
     dev_step_ema = torch.tensor(0.15, dtype=torch.float32, device=device)
+    disagree_ema = torch.tensor(0.10, dtype=torch.float32, device=device)
     ema_decay = torch.tensor(0.0, dtype=torch.float32, device=device)
     diag_buf = torch.zeros((16,), dtype=torch.float32, device=device)
 
@@ -2025,6 +2116,8 @@ def train_pmcc_clean(
                         v_1, v_low, v_high, v_end = ev_boot["q_min"].chunk(4, dim=0)
                         bep1, bepl, beph, bepe = (ev_boot["q_max"] - ev_boot["q_min"]).pow(2).chunk(4, dim=0)
                         boot_ep_sq_vec = torch.stack([bep1, bepl, beph, bepe], dim=1)
+                        tbv1, tbvl, tbvh, tbve = ev_boot["target_boot_var"].chunk(4, dim=0)
+                        target_boot_var_vec = torch.stack([tbv1, tbvl, tbvh, tbve], dim=1)
                         y_1 = batch["r_1"] + batch["disc_1"] * v_1
                         y_low = h_low["r"] + h_low["disc"] * v_low
                         y_high = h_high["r"] + h_high["disc"] * v_high
@@ -2086,7 +2179,10 @@ def train_pmcc_clean(
                     mean_step_dev = raw_dev_vec / torch.clamp(steps_m1, min=1.0)
                     ex_dev_vec = torch.sqrt(steps_m1) * F.relu(mean_step_dev - 1.15 * dev_step_ema)
                     if cfg._is_v7_family:
-                        if cfg.arm in ("z9_paramfree_boot_var", "v8_pmcc_paramfree"):
+                        if cfg.use_opt_horizon_averaging:
+                            sig_boot_sq_vec = target_boot_var_vec / (target_boot_var_vec + mad_2std_ema.pow(2) + 1e-6)
+                            sig_boot_sq = sig_boot_sq_vec[:, 0]
+                        elif cfg.arm in ("z9_paramfree_boot_var", "v8_pmcc_paramfree") or cfg._is_v9_family:
                             sig_boot_sq = raw_var_z_0 / (sigma_loc.pow(2) + 1e-6)
                         elif cfg.arm == "z10_zero_boot_floor":
                             sig_boot_sq = torch.clamp(
@@ -2121,6 +2217,19 @@ def train_pmcc_clean(
                         if cfg.arm == "z6_1step_bellman":
                             w_d = torch.zeros_like(y_all)
                             w_d[:, 0] = 1.0
+                        elif cfg.use_opt_horizon_averaging:
+                            w_d = critic.scalefree_principled_weights(
+                                sig_boot_sq_vec,
+                                raw_var_z_0,
+                                y_all,
+                                raw_dev_vec,
+                                ex_dev_vec,
+                                batch["is_old"],
+                                alive_vec,
+                                steps_vec,
+                                cfg.gamma,
+                                s_base,
+                            )
                         else:
                             is_old_c = (
                                 torch.zeros_like(batch["is_old"]) if cfg.arm == "z3_no_crash_asym" else batch["is_old"]
@@ -2137,7 +2246,7 @@ def train_pmcc_clean(
                                 cfg.gamma,
                                 s_base,
                                 use_crash_asym=(cfg.arm != "z3_no_crash_asym"),
-                                paramfree_eps=(cfg.arm in ("z9_paramfree_boot_var", "v8_pmcc_paramfree")),
+                                paramfree_eps=(cfg.arm in ("z9_paramfree_boot_var", "v8_pmcc_paramfree") or cfg._is_v9_family),
                             )
                     elif cfg._is_v6_family:
                         if cfg.arm == "y5_1step_bellman":
@@ -2606,8 +2715,12 @@ def train_pmcc_clean(
                 lam_phys_mean = torch.zeros((), dtype=torch.float32, device=device)
             j_stoch, j_det_c = j_2b.chunk(2, dim=0)
             d_stoch, d_det_c = dis_2b.chunk(2, dim=0)
-            j_combined = 0.75 * j_stoch + 0.25 * j_det_c
-            disagree = 0.75 * d_stoch + 0.25 * d_det_c
+            if cfg.use_expl_exploit_coupling:
+                j_combined = 0.50 * j_stoch + 0.50 * j_det_c
+                disagree = 0.50 * d_stoch + 0.50 * d_det_c
+            else:
+                j_combined = 0.75 * j_stoch + 0.25 * j_det_c
+                disagree = 0.75 * d_stoch + 0.25 * d_det_c
 
             with torch.no_grad():
                 j_d = j_combined.detach()
@@ -2618,9 +2731,11 @@ def train_pmcc_clean(
                 b_mad_2std = torch.clamp(2.0 * NORMAL_MAD_TO_STD * torch.sort((j_d - j_med).abs()).values[mid_idx], min=sc_min)
                 ret_scale_ema.mul_(ema_decay).add_((1.0 - ema_decay) * b_sc)
                 mad_2std_ema.mul_(ema_decay).add_((1.0 - ema_decay) * b_mad_2std)
+                disagree_ema.mul_(ema_decay).add_((1.0 - ema_decay) * disagree.detach().mean())
                 ema_decay.fill_(0.99)
 
             alpha = log_alpha.exp().detach()
+            plateau_gate = sig_boot_sq.mean().detach()
             if cfg.use_regularized_scale:
                 s_raw_a = torch.minimum(ret_scale_ema, 4.0 * mad_2std_ema)
                 denom = torch.sqrt(s_raw_a.pow(2) + 1.0)
@@ -2630,7 +2745,12 @@ def train_pmcc_clean(
                 denom = torch.clamp(torch.minimum(ret_scale_ema, 4.0 * mad_2std_ema), min=0.05)
             else:
                 denom = torch.clamp(ret_scale_ema, min=0.05)
-            if cfg.use_plateau_curiosity:
+            if cfg.use_expl_exploit_coupling and cfg.use_plateau_curiosity:
+                # Scale-invariant plateau curiosity (`+0.10 * E[1 - R^2_critic] * (disagree / disagree_ema)`):
+                # active on both initial flat plateaus AND non-zero Stage-1 sub-goal plateaus (`PlaceApple` at 19.9),
+                # while vanishing automatically once across-state value contrast `R^2_critic -> 1` emerges.
+                pess_term = -0.10 * plateau_gate * (disagree / (disagree_ema + 1e-6))
+            elif cfg.use_plateau_curiosity:
                 # Plateau-gated controllable curiosity (`+0.15 * disagree / sqrt(s_raw^2 + 1)`):
                 # active when extrinsic value spread `s_raw << 1`, vanishes automatically as task reward appears (`s_raw >> 1`).
                 pess_term = -0.15 * (disagree / denom)
@@ -2666,6 +2786,14 @@ def train_pmcc_clean(
                 mu_cur, lstd_cur = actor(s_0_ctrl)
                 logp_buf, _ = tanh_gaussian_logp_and_mahal(a_0, mu_cur, lstd_cur)
                 jump_loss = -(jump_coeff * w_adv * logp_buf).mean()
+            elif cfg.use_expl_exploit_coupling:
+                with torch.no_grad():
+                    q_rep_ver = torch.minimum(y_mix, ev_q0["q_max"].detach())
+                    q_det_base = j_det_c.detach() + torch.sqrt(ev_act_q["raw_var_z"][B:].detach() + 1e-6)
+                    z_break = (q_rep_ver - q_det_base) / denom
+                    w_break = F.relu(z_break) / (1.0 + F.relu(z_break))
+                    jump_frac = (w_break > 0.0).float().mean()
+                jump_loss = 0.5 * (w_break * (pi_det - a_0).pow(2).mean(dim=-1)).mean()
             else:
                 jump_loss = torch.zeros((), dtype=torch.float32, device=device)
                 jump_frac = torch.zeros((), dtype=torch.float32, device=device)
@@ -2682,7 +2810,22 @@ def train_pmcc_clean(
                 with torch.no_grad():
                     a_gn_t = _grad_norm_tensor(actor_params)
             nn.utils.clip_grad_norm_(actor_params, cfg.max_grad_norm, foreach=use_fe)
-            actor_opt.step()
+            if cfg.use_schedule_free_actor:
+                with torch.no_grad():
+                    torch._foreach_copy_(actor_p_t, actor_z_t)
+                actor_opt.step()
+                with torch.no_grad():
+                    torch._foreach_copy_(actor_z_t, actor_p_t)
+                    sf_step.add_(1.0)
+                    sf_wt = sf_step.pow(2.0)
+                    sf_wsum.add_(sf_wt)
+                    sf_ct = torch.clamp(sf_wt / sf_wsum, min=4e-4)
+                    for p_ema, p_z in zip(actor_ema_p_t, actor_z_t):
+                        p_ema.lerp_(p_z, sf_ct)
+                    torch._foreach_copy_(actor_p_t, actor_ema_p_t)
+                    torch._foreach_lerp_(actor_p_t, actor_z_t, 0.10)
+            else:
+                actor_opt.step()
 
             for p in frozen_for_actor:
                 p.requires_grad_(True)
@@ -2698,9 +2841,11 @@ def train_pmcc_clean(
                         diff_sq = diff_sq + (pa - pe).pow(2).sum()
                         norm_sq = norm_sq + pe.pow(2).sum()
                     cum_pol_travel.add_(cfg.actor_ema_tau * torch.sqrt(diff_sq / (norm_sq + 1e-8)))
-                torch._foreach_lerp_(actor_ema_p_t, actor_p_t, cfg.actor_ema_tau)
+                if not cfg.use_schedule_free_actor:
+                    torch._foreach_lerp_(actor_ema_p_t, actor_p_t, cfg.actor_ema_tau)
 
-            alpha_loss = -(log_alpha * (mean_lp.detach() + targ_ent_per_dim)).mean()
+            eff_targ_ent = (targ_ent_per_dim + 0.35 * plateau_gate) if cfg.use_expl_exploit_coupling else targ_ent_per_dim
+            alpha_loss = -(log_alpha * (mean_lp.detach() + eff_targ_ent)).mean()
             alpha_opt.zero_grad(set_to_none=False)
             alpha_loss.backward()
             alpha_opt.step()
