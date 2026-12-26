@@ -599,12 +599,11 @@ def main() -> None:
         # 1. Launch unified `v9_pmcc_principled` immediately across bottleneck 2M tasks + all 8 canonical tasks
         if "v9_pmcc_principled" in arms:
             for ext_t in ext_priority:
-                sp = EXTERNAL_SPECS[ext_t]
                 n_e = 128 if ext_t.startswith("ms3_") else 32
                 utd_e = 0.25 if ext_t.startswith("adroit_") else 0.125
                 cost_e = 1 if ext_t.startswith("adroit_") else 2
                 for s in (0, 1, 2):
-                    jobs.append(("v9_pmcc_principled", ext_t, s, int(sp.budget_steps), int(sp.eval_interval), n_e, utd_e, args.batch_size, cost_e))
+                    jobs.append(("v9_pmcc_principled", ext_t, s, 2_000_000, 250_000, n_e, utd_e, args.batch_size, cost_e))
             for task in canon_order:
                 spec = TASK_SPECS[task]
                 for s in (0, 1, 2):
@@ -620,10 +619,9 @@ def main() -> None:
                 for s in (0, 1, 2):
                     jobs.append((arm, task, s, int(spec.budget_steps), int(spec.eval_interval), 8, 0.125, args.batch_size, 1))
         for ext_t in ["ms3_stack_cube", "ms3_unitree_g1_place_apple"]:
-            sp = EXTERNAL_SPECS[ext_t]
             for arm in iso_arms:
                 for s in (0, 1, 2):
-                    jobs.append((arm, ext_t, s, int(sp.budget_steps), int(sp.eval_interval), 128, 0.125, args.batch_size, 2))
+                    jobs.append((arm, ext_t, s, 2_000_000, 250_000, 128, 0.125, args.batch_size, 2))
         tasks = canon_order + ext_priority
         summary_out = root / "results" / "pmcc_v9_principled_summary.json"
     elif args.mode in ("extreme_c14_full", "evolve_c17_bptt", "evolve_c18_clean_fp", "evolve_v4_wave3", "evolve_v5_wave3", "evolve_v6_wave3", "evolve_v7_wave3"):
