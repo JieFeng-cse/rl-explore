@@ -258,3 +258,11 @@
 {"prompt_number": 258, "step_index": 5731, "created_at": "2026-12-27T16:46:25Z", "prompt": "what you thought was the goal"}
 {"prompt_number": 259, "step_index": 5733, "created_at": "2026-12-27T16:48:08Z", "prompt": "the three solutions you proposed are good, try them with the first 4 cards and full throttle try your best and continue to evolve"}
 {"prompt_number": 260, "step_index": 5737, "created_at": "2026-12-27T16:48:34Z", "prompt": "we dont care benchmark, we want the best of the best algorithm ever"}
+{"prompt_number": 261, "step_index": 5850, "created_at": "2026-12-27T19:12:37Z", "prompt": "progress?"}
+{"prompt_number": 262, "step_index": 5867, "created_at": "2026-12-27T20:15:22Z", "prompt": "what is the takeaway"}
+{"prompt_number": 263, "step_index": 5879, "created_at": "2026-12-27T20:36:51Z", "prompt": "I did not get it, what is same-state soft max q and return unit oac, why it fix it? in plain language"}
+{"prompt_number": 264, "step_index": 5883, "created_at": "2026-12-27T20:41:37Z", "prompt": "does the current method still do bootstrapping like original sac or ppo?"}
+{"prompt_number": 265, "step_index": 5887, "created_at": "2026-12-27T20:43:56Z", "prompt": "so it can still learn infinite horizon value?"}
+{"prompt_number": 266, "step_index": 5889, "created_at": "2026-12-27T20:44:58Z", "prompt": "how it picks the 5 actions"}
+{"prompt_number": 267, "step_index": 5891, "created_at": "2026-12-27T20:48:57Z", "prompt": "why this help?"}
+{"prompt_number": 268, "step_index": 5893, "created_at": "2026-12-27T20:51:58Z", "prompt": "so the problem is solved?"}

@@ -155,6 +155,10 @@ VALID_CLEAN_ARMS = (
     "p3_utd050",
     "v12_apex_fast",
     "v12_apex",
+    # Wave-5B Multi-Horizon Trajectory Extraction (`lstd.detach()`) + Dual-Regime OAC + Bounded-Norm UTD=0.25:
+    "v13_traj_clean",
+    "v13_apex",
+    "v13_utd025_norm",
 )
 
 
@@ -267,8 +271,16 @@ class PMCCCleanConfig:
         )
 
     @property
-    def _is_v12_family(self) -> bool:
+    def _is_v13_family(self) -> bool:
         return self.arm in (
+            "v13_traj_clean",
+            "v13_apex",
+            "v13_utd025_norm",
+        )
+
+    @property
+    def _is_v12_family(self) -> bool:
+        return self._is_v13_family or self.arm in (
             "p1_mpo_actor",
             "p2_oac_return",
             "p3_utd050",
@@ -301,12 +313,24 @@ class PMCCCleanConfig:
         return self.arm in ("p1_mpo_actor", "v12_apex_fast", "v12_apex")
 
     @property
+    def use_detached_traj_jump(self) -> bool:
+        return self._is_v13_family
+
+    @property
     def use_oac_return_units(self) -> bool:
-        return self.arm in ("p2_oac_return", "v12_apex_fast", "v12_apex")
+        return self.arm in ("p2_oac_return", "v12_apex_fast", "v12_apex", "v13_apex", "v13_utd025_norm")
+
+    @property
+    def keep_zero_rew_curiosity_with_oac(self) -> bool:
+        return self.arm in ("v13_apex", "v13_utd025_norm")
 
     @property
     def use_utd_invariant_scaling(self) -> bool:
-        return self.arm in ("p3_utd050", "v12_apex")
+        return self.arm in ("p3_utd050", "v12_apex", "v13_utd025_norm")
+
+    @property
+    def use_bounded_row_norm(self) -> bool:
+        return self.arm == "v13_utd025_norm"
 
     @property
     def use_expl_exploit_coupling(self) -> bool:
@@ -1952,6 +1976,24 @@ def train_pmcc_clean(
     enc_p_t, enc_tp_t = tuple(encoder.parameters()), tuple(enc_targ.parameters())
     crit_p_t, crit_tp_t = tuple(critic.parameters()), tuple(critic_targ.parameters())
     actor_p_t, actor_ema_p_t = tuple(actor.parameters()), tuple(actor_ema.parameters())
+    bounded_row_weights = (
+        [
+            (
+                p,
+                torch.clamp(2.5 * torch.linalg.vector_norm(p.detach(), dim=-1, keepdim=True), min=2.5),
+            )
+            for p in (all_enc_params + crit_params + actor_params)
+            if p.ndim >= 2
+        ]
+        if cfg.use_bounded_row_norm
+        else []
+    )
+
+    @torch.no_grad()
+    def _apply_max_row_norm() -> None:
+        for w, cap_rn in bounded_row_weights:
+            rn = torch.linalg.vector_norm(w, dim=-1, keepdim=True)
+            w.mul_(torch.clamp(cap_rn / (rn + 1e-8), max=1.0))
     actor_polyak_p_t = tuple(actor_polyak.parameters()) if actor_polyak is not None else ()
     actor_z_t = tuple(p.detach().clone() for p in actor_p_t) if cfg.use_schedule_free_actor else ()
     sf_step = torch.zeros((), dtype=torch.float32, device=device)
@@ -2837,7 +2879,7 @@ def train_pmcc_clean(
                 denom = torch.clamp(torch.minimum(ret_scale_ema, 4.0 * mad_2std_ema), min=0.05)
             else:
                 denom = torch.clamp(ret_scale_ema, min=0.05)
-            if cfg.use_oac_return_units:
+            if cfg.use_oac_return_units and (not cfg.keep_zero_rew_curiosity_with_oac):
                 pess_term = torch.zeros_like(disagree)
             elif cfg.use_expl_exploit_coupling and cfg.use_plateau_curiosity:
                 # Scale-invariant plateau curiosity (`+0.10 * E[1 - R^2_critic] * (disagree / disagree_ema)`):
@@ -2950,6 +2992,18 @@ def train_pmcc_clean(
                     mu_cur_mpo.unsqueeze(1).expand_as(u_cands), u_cands, reduction="none", beta=1.0
                 ).mean(dim=-1)
                 jump_loss = 0.25 * (g_mpo * torch.sum(p_cands * huber_k, dim=1)).mean()
+            elif cfg.use_detached_traj_jump:
+                with torch.no_grad():
+                    ev_det = critic_targ.evaluate(s_0_ctrl, pi_det.detach(), val_dist, s_base)
+                    q_thresh_det = ev_det["q_max"] + 2.0 * torch.sqrt(ev_det["raw_var_z"] + 1e-6)
+                    jump_coeff = torch.clamp(alpha, min=0.05)
+                    w_adv = F.relu((y_mix - q_thresh_det) / (denom + 1e-6))
+                    jump_frac = (w_adv > 0.0).float().mean()
+                mu_cur_j, lstd_cur_j = actor(s_0_ctrl)
+                logp_buf, _ = tanh_gaussian_logp_and_mahal(
+                    a_0, mu_cur_j, torch.clamp(lstd_cur_j.detach(), min=-1.0)
+                )
+                jump_loss = -(jump_coeff * w_adv * logp_buf).mean()
             else:
                 jump_loss = torch.zeros((), dtype=torch.float32, device=device)
                 jump_frac = torch.zeros((), dtype=torch.float32, device=device)
@@ -2993,6 +3047,8 @@ def train_pmcc_clean(
                 for p in actor_polyak.parameters():
                     p.requires_grad_(False)
             with torch.no_grad():
+                if cfg.use_bounded_row_norm:
+                    _apply_max_row_norm()
                 if cfg.track_pol_arc:
                     diff_sq = torch.zeros((), dtype=torch.float32, device=device)
                     norm_sq = torch.zeros((), dtype=torch.float32, device=device)

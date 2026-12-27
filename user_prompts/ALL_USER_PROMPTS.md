@@ -1,7 +1,7 @@
 # All User Prompts — RL Exploration & PMCC Evolution
 
 - **Conversation ID:** `f5dfc86f-78b7-41e9-8f9b-77d419602335`
-- **Total Explicit User Prompts:** `260`
+- **Total Explicit User Prompts:** `268`
 
 ---
 
@@ -1049,3 +1049,35 @@ the three solutions you proposed are good, try them with the first 4 cards and f
 ### Prompt #260 (`2026-12-27T16:48:34Z`, step `5737`)
 
 we dont care benchmark, we want the best of the best algorithm ever
+
+### Prompt #261 (`2026-12-27T19:12:37Z`, step `5850`)
+
+progress?
+
+### Prompt #262 (`2026-12-27T20:15:22Z`, step `5867`)
+
+what is the takeaway
+
+### Prompt #263 (`2026-12-27T20:36:51Z`, step `5879`)
+
+I did not get it, what is same-state soft max q and return unit oac, why it fix it? in plain language
+
+### Prompt #264 (`2026-12-27T20:41:37Z`, step `5883`)
+
+does the current method still do bootstrapping like original sac or ppo?
+
+### Prompt #265 (`2026-12-27T20:43:56Z`, step `5887`)
+
+so it can still learn infinite horizon value?
+
+### Prompt #266 (`2026-12-27T20:44:58Z`, step `5889`)
+
+how it picks the 5 actions
+
+### Prompt #267 (`2026-12-27T20:48:57Z`, step `5891`)
+
+why this help?
+
+### Prompt #268 (`2026-12-27T20:51:58Z`, step `5893`)
+
+so the problem is solved?
