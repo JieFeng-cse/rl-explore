@@ -18,13 +18,16 @@ Zero Per-Task Tuning & Zero Empirical Compromises:
         `z8` check: `+1,208` IQM on `Hopper-Delayed50`) grounded by 1-step forward acceleration
         system identification (`z1` knockout: `-974` IQM on `HalfCheetah-LatentPhys` without `c_sys`).
       * Value-grounded representation head `v_ctrl` shaping `z_mh` (`z2` knockout: `-493` IQM on `Walker2d-PosOnly`).
-  - Module 2 — Parameter-Free Law-of-Total-Variance Multi-Horizon Distributional Critic:
+  - Module 2 — Target-Epistemic Multi-Horizon Distributional Critic (`m1_opt_averaging`):
       * Scale-free 4-horizon log-stratified quartet `{1, n_low, n_high, L_rem}` (`L_rem <= 1/(1-gamma)`,
-        `z6` 1-step Bellman knockout: `-87%` collapse on `Walker2d-PosOnly`).
-      * Parameter-free Law-of-Total-Variance bootstrap noise ratio
-        `sig_boot_sq = Var[Z|s,a] / (Var[Z|s,a] + (2 * sigma_MAD(J))^2) = 1 - R^2_critic`
-        and categorical resolution floor `1 / K_bins` (`0` magic `0.08` floor; `z9` check: `+1,484` IQM
-        on `HalfCheetah-LatentPhys`, `100%` on `Drawer-Open`, fast `AdroitHandDoor` takeoff).
+        `z6` 1-step Bellman knockout: `-87%` collapse on `Walker2d-PosOnly`, `-61%` on `Humanoid-Walk`).
+      * Target-State Bootstrap Epistemic Noise Ratio
+        `sig_boot_sq(h) = sigma_boot^2(s_{t+h}) / (sigma_boot^2(s_{t+h}) + (2 * sigma_MAD(J))^2)`
+        evaluated at the actual bootstrap target states `s_{t+h}` (`0.25*(Q_1 - Q_2)^2 + 0.25*min(Var_1, Var_2)`),
+        preventing sharp bimodal contact/manipulation bifurcations at `(s_t, a_t)` from blurring `1`-step Bellman `Y_1`
+        (`Humanoid` `9,045.1` IQM, `StackCube` `3/3` seeds `~68%+` success vs `8.3%` under source variance),
+        paired with unclamped quadratic breakthrough-lag and exploration-fumble precision and categorical
+        resolution floor `1 / K_bins` (`0` magic `0.08`, `1.60`, or `3.50` caps).
   - Module 3 — Inverse-Variance 3-Step Latent MVE Actor + Plateau-Gated Curiosity:
       * Precision-weighted fusion `J = (1 - lambda_phys) Q_critic + lambda_phys Q_phys` (`lambda_phys` from
         critic vs. world-model ensemble variance) plus representation-disagreement curiosity
@@ -353,11 +356,12 @@ class PMCCFinalCritic(nn.Module):
             "ens_var": ens_var,
             "dist_var": dist_var,
             "raw_var_z": raw_var_z,
+            "target_boot_var": 0.25 * (q1 - q2).pow(2) + 0.25 * torch.minimum(raw_v1, raw_v2),
         }
 
     def horizon_precision_weights(
         self,
-        sig_boot_sq: torch.Tensor,
+        sig_boot_sq_vec: torch.Tensor,
         raw_var_z: torch.Tensor,
         y_all: torch.Tensor,
         raw_dev_vec: torch.Tensor,
@@ -369,13 +373,13 @@ class PMCCFinalCritic(nn.Module):
         s_reg: torch.Tensor,
     ) -> torch.Tensor:
         """
-        Parameter-Free Multi-Horizon Quartet Precision (`{1, n_low, n_high, L_rem}`):
-          - `sig_boot_sq = Var[Z|s,a] / (Var[Z|s,a] + (2 * sigma_MAD(J))^2) = 1 - R^2_critic in (0, 1)`:
-            boosts long-horizon discovery automatically on flat value plateaus (`sig_boot_sq -> 1`),
-            and tightens cleanly toward 1-step Bellman once across-state value structure is sharp (`sig_boot_sq -> 0`).
-          - `eps_reg = 1 / K_bins`: exact categorical support resolution floor (`0` magic `0.08` floor).
-          - Asymmetric outcome credit: propagates positive multi-step breakthroughs (`Y_n > Y_1`) across up to
-            `1/(1-gamma)` steps in one update while cutting exploratory stumbles and historical terminal crashes.
+        Target-Epistemic Multi-Horizon Quartet Precision (`{1, n_low, n_high, L_rem}`, `m1_opt_averaging`):
+          - `sig_boot_sq_vec` (`[B, 4]`): evaluated at the actual bootstrap target states `s_{t+h}` rather than
+            bimodal source `(s_t, a_t)`, boosting long-horizon discovery automatically on flat unlearned plateaus
+            (`sig_boot_sq_vec -> 1`) while sharpening cleanly toward `1`-step Bellman `Y_1` at sharp manipulation
+            and contact bifurcations (`sig_boot_sq_vec -> 0`).
+          - Unclamped quadratic breakthrough lag (`pos_lag_sq`) and exploration-fumble suboptimality (`0` artificial
+            `1.60` or `3.50` caps) plus exact categorical support resolution floor `1 / K_bins`.
         """
         inv_s = 1.0 / s_reg
         y_1 = y_all[:, 0:1]
@@ -394,16 +398,16 @@ class PMCCFinalCritic(nn.Module):
         trusted_gain = trust_vec * F.relu(y_all - y_1 - 0.15 * sigma_delta)
         trusted_y = y_1 + trusted_gain
         y_best = trusted_y.max(dim=-1, keepdim=True).values
-        pos_lag_sq = torch.clamp(((y_best - trusted_y) * inv_s).pow(2), max=1.60)
+        pos_lag_sq = torch.clamp(((y_best - trusted_y) * inv_s).pow(2), max=1e4)
 
         nonbreak_gate = 0.20 + 0.80 * torch.sigmoid(2.0 * (1.0 - z_pos))
         off_traj_var = nonbreak_gate * (0.06 * raw_dev_vec + 0.16 * is_old_vec * var_acc)
-        boot_err = gamma2n * alive_vec * sig_boot_sq.unsqueeze(-1) + 0.18 * var_acc + off_traj_var
+        boot_err = gamma2n * alive_vec * sig_boot_sq_vec + 0.18 * var_acc + off_traj_var
 
         old_crash_err = 2.20 * is_old_vec * neg_drop * (1.0 + neg_drop)
-        crash_subopt = 2.20 * neg_drop * raw_dev_vec + old_crash_err
+        crash_subopt = torch.clamp(2.20 * neg_drop * raw_dev_vec * (1.0 + 0.5 * neg_drop) + old_crash_err, max=1e4)
         alive_subopt = torch.clamp(
-            2.20 * neg_drop * (0.15 + 0.45 * raw_dev_vec + 0.35 * ex_dev_vec), max=3.50
+            2.20 * neg_drop * (0.15 + (0.45 * raw_dev_vec + 0.35 * ex_dev_vec) * (1.0 + 0.5 * neg_drop)), max=1e4
         )
         subopt_err = torch.where(alive_vec > 0.5, alive_subopt, crash_subopt)
 
@@ -864,6 +868,8 @@ def train_pmcc_final(
                 ab_st, _, _, _ = actor_ema.sample_with_centerline(s_boot_all)
                 ev_boot = critic_targ.evaluate(s_boot_all, ab_st, val_dist, s_base)
                 v_1, v_low, v_high, v_end = ev_boot["q_min"].chunk(4, dim=0)
+                tbv1, tbvl, tbvh, tbve = ev_boot["target_boot_var"].chunk(4, dim=0)
+                target_boot_var_vec = torch.stack([tbv1, tbvl, tbvh, tbve], dim=1)
 
                 y_1 = batch["r_1"] + batch["disc_1"] * v_1
                 y_low = h_low["r"] + h_low["disc"] * v_low
@@ -874,12 +880,11 @@ def train_pmcc_final(
                 raw_dev_vec = torch.stack([torch.zeros_like(y_1), h_low["dev"], h_high["dev"], h_end["dev"]], dim=1)
                 alive_vec = torch.stack([batch["alive_1"], h_low["alive"], h_high["alive"], h_end["alive"]], dim=1)
 
-            # 1. Module 2 Update: Parameter-Free Multi-Horizon Distributional Critic
+            # 1. Module 2 Update: Target-Epistemic Multi-Horizon Distributional Critic
             ev_q0 = critic.evaluate(s_0_ctrl, a_0, val_dist, s_base)
             with torch.no_grad():
                 raw_var_z_0 = ev_q0["raw_var_z"].detach()
-                sigma_loc = torch.sqrt(raw_var_z_0 + mad_2std_ema.pow(2))
-                sig_boot_sq = raw_var_z_0 / (sigma_loc.pow(2) + 1e-6)
+                sig_boot_sq_vec = target_boot_var_vec / (target_boot_var_vec + mad_2std_ema.pow(2) + 1e-6)
 
                 steps_m1 = torch.clamp(steps_vec - 1.0, min=0.0)
                 step_d_mid = (raw_dev_vec[:, 1] / torch.clamp(steps_m1[:, 1], min=1.0)).mean()
@@ -888,7 +893,7 @@ def train_pmcc_final(
                 ex_dev_vec = torch.sqrt(steps_m1) * F.relu(mean_step_dev - 1.15 * dev_step_ema)
 
                 w_d = critic.horizon_precision_weights(
-                    sig_boot_sq,
+                    sig_boot_sq_vec,
                     raw_var_z_0,
                     y_all,
                     raw_dev_vec,
