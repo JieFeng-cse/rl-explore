@@ -149,6 +149,12 @@ VALID_CLEAN_ARMS = (
     "v9_pmcc_principled",
     "v10_pmcc_clean_opt",
     "v11_pmcc_epistemic_saddle",
+    # Wave-5 Boundary-Pushing Variational Softmax-Q (MPO), Return-Unit OAC & High-UTD Scaling (`p1..p3`, `v12_apex`):
+    "p1_mpo_actor",
+    "p2_oac_return",
+    "p3_utd050",
+    "v12_apex_fast",
+    "v12_apex",
 )
 
 
@@ -261,8 +267,18 @@ class PMCCCleanConfig:
         )
 
     @property
-    def _is_v9_family(self) -> bool:
+    def _is_v12_family(self) -> bool:
         return self.arm in (
+            "p1_mpo_actor",
+            "p2_oac_return",
+            "p3_utd050",
+            "v12_apex_fast",
+            "v12_apex",
+        )
+
+    @property
+    def _is_v9_family(self) -> bool:
+        return self._is_v12_family or self.arm in (
             "m1_opt_averaging",
             "m2_expl_exploit",
             "m3_schedule_free",
@@ -273,7 +289,24 @@ class PMCCCleanConfig:
 
     @property
     def use_opt_horizon_averaging(self) -> bool:
-        return self.arm in ("m1_opt_averaging", "v9_pmcc_principled", "v10_pmcc_clean_opt", "v11_pmcc_epistemic_saddle")
+        return self._is_v12_family or self.arm in (
+            "m1_opt_averaging",
+            "v9_pmcc_principled",
+            "v10_pmcc_clean_opt",
+            "v11_pmcc_epistemic_saddle",
+        )
+
+    @property
+    def use_mpo_variational_actor(self) -> bool:
+        return self.arm in ("p1_mpo_actor", "v12_apex_fast", "v12_apex")
+
+    @property
+    def use_oac_return_units(self) -> bool:
+        return self.arm in ("p2_oac_return", "v12_apex_fast", "v12_apex")
+
+    @property
+    def use_utd_invariant_scaling(self) -> bool:
+        return self.arm in ("p3_utd050", "v12_apex")
 
     @property
     def use_expl_exploit_coupling(self) -> bool:
@@ -1894,6 +1927,13 @@ def train_pmcc_clean(
         + (list(actor_polyak.parameters()) if actor_polyak is not None else [])
     )
 
+    actual_utd = float(cfg.iters_per_update) / float(max(cfg.update_every_env_steps, 1))
+    utd_mult = max(1.0, actual_utd / 0.125) if cfg.use_utd_invariant_scaling else 1.0
+    alpha_lr = cfg.lr / utd_mult
+    eff_tau = cfg.tau / math.sqrt(utd_mult)
+    eff_actor_ema_tau = cfg.actor_ema_tau / math.sqrt(utd_mult)
+    eff_ema_decay = 1.0 - (1.0 - 0.99) / utd_mult
+
     enc_opt = torch.optim.AdamW(
         [
             {"params": stem_params, "lr": cfg.lr * cfg.enc_lr_scale, "weight_decay": 1e-4},
@@ -1907,7 +1947,7 @@ def train_pmcc_clean(
     actor_opt = torch.optim.AdamW(
         actor_params, lr=cfg.lr, betas=actor_betas, weight_decay=1e-5, capturable=use_graph, foreach=use_fe
     )
-    alpha_opt = torch.optim.Adam([log_alpha], lr=cfg.lr, capturable=use_graph, foreach=use_fe)
+    alpha_opt = torch.optim.Adam([log_alpha], lr=alpha_lr, capturable=use_graph, foreach=use_fe)
 
     enc_p_t, enc_tp_t = tuple(encoder.parameters()), tuple(enc_targ.parameters())
     crit_p_t, crit_tp_t = tuple(critic.parameters()), tuple(critic_targ.parameters())
@@ -2057,7 +2097,17 @@ def train_pmcc_clean(
                 + z3.var(dim=0, unbiased=False).mean(dim=-1)
             ) / 3.0
 
-        if cfg._is_v4_family and M >= 2:
+        if cfg.use_oac_return_units and N_in == 2 * B:
+            g_unbiased = g_ens.mean(dim=0) + 0.375 * vd_mean
+            g_ep_diff = ((g_ens[0] - g_ens[1]).abs() if M >= 2 else torch.zeros_like(g_unbiased)) + vd_mean
+            q_phys_mean = torch.cat(
+                [
+                    g_unbiased[:B] + 0.375 * g_ep_diff[:B],
+                    g_unbiased[B:] - 0.375 * g_ep_diff[B:],
+                ],
+                dim=0,
+            )
+        elif cfg._is_v4_family and M >= 2:
             q_phys_mean = 0.75 * torch.minimum(g_ens[0], g_ens[1]) + 0.25 * g_ens.mean(dim=0)
         else:
             q_phys_mean = g_ens.mean(dim=0)
@@ -2515,7 +2565,7 @@ def train_pmcc_clean(
             nn.utils.clip_grad_norm_(crit_params, cfg.max_grad_norm, foreach=use_fe)
             crit_opt.step()
             with torch.no_grad():
-                torch._foreach_lerp_(crit_tp_t, crit_p_t, cfg.tau)
+                torch._foreach_lerp_(crit_tp_t, crit_p_t, eff_tau)
 
             # 2. Module 1 Update: Clean Latent Physics + Detached `v_ctrl` (`0` bloat heads!)
             kin_loss = (
@@ -2699,19 +2749,37 @@ def train_pmcc_clean(
             nn.utils.clip_grad_norm_(all_enc_params, cfg.max_grad_norm, foreach=use_fe)
             enc_opt.step()
             with torch.no_grad():
-                torch._foreach_lerp_(enc_tp_t, enc_p_t, cfg.tau)
+                torch._foreach_lerp_(enc_tp_t, enc_p_t, eff_tau)
 
             # 3. Module 3 Update: Inverse-Variance Model-Guided Actor
             for p in frozen_for_actor:
                 p.requires_grad_(False)
 
-            pi_stoch, pi_det, mean_lp, lstd = actor.sample_with_centerline(s_0_ctrl)
+            if cfg.use_mpo_variational_actor:
+                mu_cur_mpo, lstd = actor(s_0_ctrl)
+                pi_det = torch.tanh(mu_cur_mpo)
+                std_cur_mpo = lstd.exp()
+                eps_mpo_1 = torch.randn_like(mu_cur_mpo)
+                u_mpo_1 = mu_cur_mpo + eps_mpo_1 * std_cur_mpo
+                pi_stoch = torch.tanh(u_mpo_1)
+                lp_u1 = -0.5 * (eps_mpo_1.pow(2) + 2.0 * lstd + math.log(2.0 * math.pi))
+                ldj_1 = 2.0 * (math.log(2.0) - u_mpo_1 - F.softplus(-2.0 * u_mpo_1))
+                mean_lp = (lp_u1 - ldj_1).mean(dim=-1)
+            else:
+                mu_cur_mpo = None
+                u_mpo_1 = None
+                pi_stoch, pi_det, mean_lp, lstd = actor.sample_with_centerline(s_0_ctrl)
             s_2b = torch.cat([s_0_ctrl, s_0_ctrl], dim=0)
             a_2b = torch.cat([pi_stoch, pi_det], dim=0)
             norm_2b = torch.cat([sigma_loc, sigma_loc], dim=0) if cfg.clean_credit_and_scale else s_base
 
             ev_act_q = critic.evaluate(s_2b, a_2b, val_dist, norm_2b)
-            q_dir_2b = ev_act_q["q_actor"]
+            if cfg.use_oac_return_units:
+                q_opt_stoch = 0.75 * ev_act_q["q_max"][:B] + 0.25 * ev_act_q["q_mean"][:B]
+                q_cons_det = ev_act_q["q_actor"][B:]
+                q_dir_2b = torch.cat([q_opt_stoch, q_cons_det], dim=0)
+            else:
+                q_dir_2b = ev_act_q["q_actor"]
             if cfg.use_mve_actor_rollout:
                 q_phys_2b, var_phys_2b, dis_2b = eval_mve_rollout(
                     torch.cat([z_0_targ, z_0_targ], dim=0),
@@ -2739,7 +2807,7 @@ def train_pmcc_clean(
                 lam_phys_mean = torch.zeros((), dtype=torch.float32, device=device)
             j_stoch, j_det_c = j_2b.chunk(2, dim=0)
             d_stoch, d_det_c = dis_2b.chunk(2, dim=0)
-            if cfg.use_expl_exploit_coupling:
+            if cfg.use_expl_exploit_coupling or cfg.use_oac_return_units:
                 j_combined = 0.50 * j_stoch + 0.50 * j_det_c
                 disagree = 0.50 * d_stoch + 0.50 * d_det_c
             else:
@@ -2756,7 +2824,7 @@ def train_pmcc_clean(
                 ret_scale_ema.mul_(ema_decay).add_((1.0 - ema_decay) * b_sc)
                 mad_2std_ema.mul_(ema_decay).add_((1.0 - ema_decay) * b_mad_2std)
                 disagree_ema.mul_(ema_decay).add_((1.0 - ema_decay) * disagree.detach().mean())
-                ema_decay.fill_(0.99)
+                ema_decay.fill_(eff_ema_decay)
 
             alpha = log_alpha.exp().detach()
             plateau_gate = sig_boot_sq.mean().detach()
@@ -2769,7 +2837,9 @@ def train_pmcc_clean(
                 denom = torch.clamp(torch.minimum(ret_scale_ema, 4.0 * mad_2std_ema), min=0.05)
             else:
                 denom = torch.clamp(ret_scale_ema, min=0.05)
-            if cfg.use_expl_exploit_coupling and cfg.use_plateau_curiosity:
+            if cfg.use_oac_return_units:
+                pess_term = torch.zeros_like(disagree)
+            elif cfg.use_expl_exploit_coupling and cfg.use_plateau_curiosity:
                 # Scale-invariant plateau curiosity (`+0.10 * E[1 - R^2_critic] * (disagree / disagree_ema)`):
                 # active on both initial flat plateaus AND non-zero Stage-1 sub-goal plateaus (`PlaceApple` at 19.9),
                 # while vanishing automatically once across-state value contrast `R^2_critic -> 1` emerges.
@@ -2847,6 +2917,39 @@ def train_pmcc_clean(
                     w_break = F.relu(z_break) / (1.0 + F.relu(z_break))
                     jump_frac = (w_break > 0.0).float().mean()
                 jump_loss = 0.5 * (w_break * (pi_det - a_0).pow(2).mean(dim=-1)).mean()
+            elif cfg.use_mpo_variational_actor:
+                assert mu_cur_mpo is not None and u_mpo_1 is not None
+                with torch.no_grad():
+                    mu_d_mpo = mu_cur_mpo.detach()
+                    std_d_mpo = lstd.detach().exp()
+                    u_c2 = mu_d_mpo + std_d_mpo * torch.randn_like(mu_d_mpo)
+                    u_c3 = mu_d_mpo + std_d_mpo * torch.randn_like(mu_d_mpo)
+                    a_c2, a_c3 = torch.tanh(u_c2), torch.tanh(u_c3)
+                    ev_extra_q = critic.evaluate(
+                        torch.cat([s_0_ctrl, s_0_ctrl], dim=0),
+                        torch.cat([a_c2, a_c3], dim=0),
+                        val_dist,
+                        norm_2b,
+                    )
+                    q_c2, q_c3 = ev_extra_q["q_min"].chunk(2, dim=0)
+                    q_c0 = ev_q0["q_min"].detach()
+                    q_cstoch = ev_act_q["q_min"][:B].detach()
+                    q_cdet = ev_act_q["q_min"][B:].detach()
+
+                    q_cands = torch.stack([q_c0, q_cdet, q_cstoch, q_c2, q_c3], dim=1)
+                    tau_mpo = 0.20 * denom
+                    p_cands = F.softmax((q_cands - q_cands.max(dim=1, keepdim=True).values) / tau_mpo, dim=1)
+                    v_mpo = torch.sum(p_cands * q_cands, dim=1)
+                    g_mpo = F.relu(v_mpo - q_cdet) / denom
+                    jump_frac = p_cands[:, 0].mean()
+
+                    a0_cl = torch.clamp(a_0, -0.999, 0.999)
+                    u_c0 = 0.5 * (torch.log1p(a0_cl) - torch.log1p(-a0_cl))
+                    u_cands = torch.stack([u_c0, mu_d_mpo, u_mpo_1.detach(), u_c2, u_c3], dim=1)
+                huber_k = F.smooth_l1_loss(
+                    mu_cur_mpo.unsqueeze(1).expand_as(u_cands), u_cands, reduction="none", beta=1.0
+                ).mean(dim=-1)
+                jump_loss = 0.25 * (g_mpo * torch.sum(p_cands * huber_k, dim=1)).mean()
             else:
                 jump_loss = torch.zeros((), dtype=torch.float32, device=device)
                 jump_frac = torch.zeros((), dtype=torch.float32, device=device)
@@ -2896,9 +2999,9 @@ def train_pmcc_clean(
                     for pa, pe in zip(actor_p_t, actor_ema_p_t):
                         diff_sq = diff_sq + (pa - pe).pow(2).sum()
                         norm_sq = norm_sq + pe.pow(2).sum()
-                    cum_pol_travel.add_(cfg.actor_ema_tau * torch.sqrt(diff_sq / (norm_sq + 1e-8)))
+                    cum_pol_travel.add_(eff_actor_ema_tau * torch.sqrt(diff_sq / (norm_sq + 1e-8)))
                 if not cfg.use_schedule_free_actor:
-                    torch._foreach_lerp_(actor_ema_p_t, actor_p_t, cfg.actor_ema_tau)
+                    torch._foreach_lerp_(actor_ema_p_t, actor_p_t, eff_actor_ema_tau)
                 if cfg.use_passive_polyak_eval:
                     sf_step.add_(1.0)
                     sf_wt = sf_step.pow(2.0)

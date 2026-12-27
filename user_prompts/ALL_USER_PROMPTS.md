@@ -1,7 +1,7 @@
 # All User Prompts — RL Exploration & PMCC Evolution
 
 - **Conversation ID:** `f5dfc86f-78b7-41e9-8f9b-77d419602335`
-- **Total Explicit User Prompts:** `245`
+- **Total Explicit User Prompts:** `260`
 
 ---
 
@@ -989,3 +989,63 @@ for instabiity, how about schedule free adam or checkpoint averaging etc?
 ### Prompt #245 (`2026-12-26T15:47:40Z`, step `5216`)
 
 summarize your current thoughts in a doc, about exploration, exploitation, trade offs, long horizon and averaging and loss of detail etc
+
+### Prompt #246 (`2026-12-27T16:09:50Z`, step `5613`)
+
+in one sentence, what is the root cause?
+
+### Prompt #247 (`2026-12-27T16:10:37Z`, step `5615`)
+
+plain language, what is bifurcations, what is critic ignorance
+
+### Prompt #248 (`2026-12-27T16:10:51Z`, step `5617`)
+
+why it will happen?
+
+### Prompt #249 (`2026-12-27T16:14:49Z`, step `5619`)
+
+what is the core problem, it is the wrong mixing of the future value? but value is only used for optimization, and if it work its future should be good
+
+### Prompt #250 (`2026-12-27T16:17:34Z`, step `5625`)
+
+what is your solution?
+
+### Prompt #251 (`2026-12-27T16:20:16Z`, step `5631`)
+
+will that cause trouble, like too exploration in other benchmark
+
+### Prompt #252 (`2026-12-27T16:22:26Z`, step `5647`)
+
+does it cause any new failure
+
+### Prompt #253 (`2026-12-27T16:23:59Z`, step `5655`)
+
+list the 14 benchmarks, rows as benchmark, columns as methods we tried so far
+
+### Prompt #254 (`2026-12-27T16:30:32Z`, step `5671`)
+
+why it lose on the two-stage unitree G1 task, I feel there is some fundamental problem remaining. and it is very bad with all later tasks, why? 2M is still too short or there is some fundamental limitation
+
+### Prompt #255 (`2026-12-27T16:35:55Z`, step `5697`)
+
+how to fix them? will that hurt other tasks
+
+### Prompt #256 (`2026-12-27T16:40:17Z`, step `5717`)
+
+it feels make the algorithm very complicated and fragile
+
+### Prompt #257 (`2026-12-27T16:44:46Z`, step `5729`)
+
+the goal is to push to the boundary, to have really good performing and generalizable learning algorithm for the control tasks I want to push forward, what would be the solution you would propose
+
+### Prompt #258 (`2026-12-27T16:46:25Z`, step `5731`)
+
+what you thought was the goal
+
+### Prompt #259 (`2026-12-27T16:48:08Z`, step `5733`)
+
+the three solutions you proposed are good, try them with the first 4 cards and full throttle try your best and continue to evolve
+
+### Prompt #260 (`2026-12-27T16:48:34Z`, step `5737`)
+
+we dont care benchmark, we want the best of the best algorithm ever

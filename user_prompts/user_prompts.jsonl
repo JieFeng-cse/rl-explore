@@ -243,3 +243,18 @@
 {"prompt_number": 243, "step_index": 5184, "created_at": "2026-12-26T15:33:13Z", "prompt": "automatic find the fix, test the fit, is that possible for the unseen it just need to train longger, check the curve"}
 {"prompt_number": 244, "step_index": 5194, "created_at": "2026-12-26T15:36:47Z", "prompt": "for instabiity, how about schedule free adam or checkpoint averaging etc?"}
 {"prompt_number": 245, "step_index": 5216, "created_at": "2026-12-26T15:47:40Z", "prompt": "summarize your current thoughts in a doc, about exploration, exploitation, trade offs, long horizon and averaging and loss of detail etc"}
+{"prompt_number": 246, "step_index": 5613, "created_at": "2026-12-27T16:09:50Z", "prompt": "in one sentence, what is the root cause?"}
+{"prompt_number": 247, "step_index": 5615, "created_at": "2026-12-27T16:10:37Z", "prompt": "plain language, what is bifurcations, what is critic ignorance"}
+{"prompt_number": 248, "step_index": 5617, "created_at": "2026-12-27T16:10:51Z", "prompt": "why it will happen?"}
+{"prompt_number": 249, "step_index": 5619, "created_at": "2026-12-27T16:14:49Z", "prompt": "what is the core problem, it is the wrong mixing of the future value? but value is only used for optimization, and if it work its future should be good"}
+{"prompt_number": 250, "step_index": 5625, "created_at": "2026-12-27T16:17:34Z", "prompt": "what is your solution?"}
+{"prompt_number": 251, "step_index": 5631, "created_at": "2026-12-27T16:20:16Z", "prompt": "will that cause trouble, like too exploration in other benchmark"}
+{"prompt_number": 252, "step_index": 5647, "created_at": "2026-12-27T16:22:26Z", "prompt": "does it cause any new failure"}
+{"prompt_number": 253, "step_index": 5655, "created_at": "2026-12-27T16:23:59Z", "prompt": "list the 14 benchmarks, rows as benchmark, columns as methods we tried so far"}
+{"prompt_number": 254, "step_index": 5671, "created_at": "2026-12-27T16:30:32Z", "prompt": "why it lose on the two-stage unitree G1 task, I feel there is some fundamental problem remaining. and it is very bad with all later tasks, why? 2M is still too short or there is some fundamental limitation"}
+{"prompt_number": 255, "step_index": 5697, "created_at": "2026-12-27T16:35:55Z", "prompt": "how to fix them? will that hurt other tasks"}
+{"prompt_number": 256, "step_index": 5717, "created_at": "2026-12-27T16:40:17Z", "prompt": "it feels make the algorithm very complicated and fragile"}
+{"prompt_number": 257, "step_index": 5729, "created_at": "2026-12-27T16:44:46Z", "prompt": "the goal is to push to the boundary, to have really good performing and generalizable learning algorithm for the control tasks I want to push forward, what would be the solution you would propose"}
+{"prompt_number": 258, "step_index": 5731, "created_at": "2026-12-27T16:46:25Z", "prompt": "what you thought was the goal"}
+{"prompt_number": 259, "step_index": 5733, "created_at": "2026-12-27T16:48:08Z", "prompt": "the three solutions you proposed are good, try them with the first 4 cards and full throttle try your best and continue to evolve"}
+{"prompt_number": 260, "step_index": 5737, "created_at": "2026-12-27T16:48:34Z", "prompt": "we dont care benchmark, we want the best of the best algorithm ever"}

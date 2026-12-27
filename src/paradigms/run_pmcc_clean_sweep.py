@@ -199,6 +199,11 @@ def run_worker(args: argparse.Namespace) -> None:
         "z9_paramfree_boot_var",
         "z10_zero_boot_floor",
         "v8_pmcc_paramfree",
+        "p1_mpo_actor",
+        "p2_oac_return",
+        "p3_utd050",
+        "v12_apex_fast",
+        "v12_apex",
     ):
         rec_win = max(250, min(3_000, 32_000 // max(args.num_envs, 1)))
     else:
@@ -255,6 +260,7 @@ def main() -> None:
             "evolve_v9_principled",
             "evolve_v10_clean_opt",
             "evolve_v11_epistemic_saddle",
+            "evolve_v12_apex",
             "heldout_2026_hard",
         ),
     )
@@ -707,6 +713,80 @@ def main() -> None:
         tasks = canon_order + ext_priority
         seeds = [0, 1, 2]
         summary_out = root / "results" / "pmcc_v11_epistemic_saddle_summary.json"
+    elif args.mode == "evolve_v12_apex":
+        default_arms = [
+            "v12_apex",
+            "v12_apex_fast",
+            "p1_mpo_actor",
+            "p2_oac_return",
+            "p3_utd050",
+        ]
+        arms = [x.strip() for x in args.arms.split(",") if x.strip()] if args.arms else default_arms
+        canon_order = [
+            "humanoid",
+            "dmc_humanoid_walk",
+            "hopper_delayed50",
+            "walker2d_posonly",
+            "halfcheetah_latentphys",
+            "mw_peg_insert",
+            "dmc_cartpole_sparse",
+            "mw_drawer_open",
+        ]
+        ext_priority = [
+            "adroit_hand_door",
+            "ms3_unitree_g1_place_apple",
+            "ms3_unitree_g1_transport_box",
+            "ms3_peg_insert_side",
+            "ms3_stack_cube",
+            "ms3_pick_cube",
+        ]
+
+        def _arm_utd(arm_name: str, is_adroit: bool = False) -> float:
+            if arm_name in ("p3_utd050", "v12_apex"):
+                return 0.50
+            return 0.25 if is_adroit else 0.125
+
+        # Tier 0: Start all 9 long-pole 2M `adroit_hand_door` jobs at t=0 (`v12_apex`, `v12_apex_fast`, `p1_mpo_actor`)
+        for ad_arm in ("v12_apex", "v12_apex_fast", "p1_mpo_actor"):
+            if ad_arm in arms:
+                for s in (0, 1, 2):
+                    jobs.append((ad_arm, "adroit_hand_door", s, 2_000_000, 250_000, 32, _arm_utd(ad_arm, True), args.batch_size, 1))
+
+        # Tier 1: Unified `v12_apex` (UTD=0.50) & `v12_apex_fast` (UTD=0.125) head-to-head on top bottleneck 2M tasks + all 8 canonicals
+        for lead_arm in ("v12_apex", "v12_apex_fast"):
+            if lead_arm in arms:
+                for ext_t in ("ms3_unitree_g1_place_apple", "ms3_unitree_g1_transport_box", "ms3_peg_insert_side", "ms3_stack_cube"):
+                    for s in (0, 1, 2):
+                        jobs.append((lead_arm, ext_t, s, 2_000_000, 250_000, 128, _arm_utd(lead_arm, False), args.batch_size, 2))
+                for task in canon_order:
+                    spec = TASK_SPECS[task]
+                    for s in (0, 1, 2):
+                        jobs.append((lead_arm, task, s, int(spec.budget_steps), int(spec.eval_interval), 8, _arm_utd(lead_arm, False), args.batch_size, 1))
+
+        # Tier 2: Isolated Pillars `p1_mpo_actor`, `p2_oac_return`, `p3_utd050` across their primary 2M bottlenecks + all 8 canonicals
+        if "p2_oac_return" in arms:
+            for s in (0, 1, 2):
+                jobs.append(("p2_oac_return", "ms3_unitree_g1_place_apple", s, 2_000_000, 250_000, 128, 0.125, args.batch_size, 2))
+        if "p3_utd050" in arms:
+            for s in (0, 1, 2):
+                jobs.append(("p3_utd050", "ms3_peg_insert_side", s, 2_000_000, 250_000, 128, 0.50, args.batch_size, 2))
+        for iso_arm in ("p1_mpo_actor", "p2_oac_return", "p3_utd050"):
+            if iso_arm in arms:
+                for task in canon_order:
+                    spec = TASK_SPECS[task]
+                    for s in (0, 1, 2):
+                        jobs.append((iso_arm, task, s, int(spec.budget_steps), int(spec.eval_interval), 8, _arm_utd(iso_arm, False), args.batch_size, 1))
+
+        # Tier 3: Complete remaining 2M external tasks for `v12_apex` (`ms3_pick_cube`) and isolated pillars
+        if "v12_apex" in arms:
+            for s in (0, 1, 2):
+                jobs.append(("v12_apex", "ms3_pick_cube", s, 2_000_000, 250_000, 128, 0.50, args.batch_size, 2))
+        if "v12_apex_fast" in arms:
+            for s in (0, 1, 2):
+                jobs.append(("v12_apex_fast", "ms3_pick_cube", s, 2_000_000, 250_000, 128, 0.125, args.batch_size, 2))
+        tasks = canon_order + ext_priority
+        seeds = [0, 1, 2]
+        summary_out = root / "results" / "pmcc_v12_apex_summary.json"
     elif args.mode in ("extreme_c14_full", "evolve_c17_bptt", "evolve_c18_clean_fp", "evolve_v4_wave3", "evolve_v5_wave3", "evolve_v6_wave3", "evolve_v7_wave3"):
         if args.mode == "evolve_v7_wave3":
             main_arm = "v7_pmcc_final"
@@ -883,8 +963,8 @@ def main() -> None:
                     print(f"[{st} {done}/{total}] GPU={g} {jb[0]} | {jb[1]} | s{jb[2]} ({time.perf_counter()-t0:.1f}s)", flush=True)
             active_By_gpu[g] = still
 
-        if args.mode in ("extreme_c14_full", "evolve_c17_bptt", "evolve_c18_clean_fp", "evolve_rep_val_v123", "evolve_v4_wave3", "evolve_v5_wave3", "evolve_v6_wave3", "evolve_v7_wave3"):
-            for watch_arm in ("c15_resolved", "c17_bptt_seq", "c18_clean_fp", "v1_proven_core", "v2_zero_const_asym", "v3_zero_const_vsub", "v4_rep_val_final", "v5_rep_val_clean", "v6_bellman_breakthrough", "v7_pmcc_final", "v8_pmcc_paramfree"):
+        if args.mode in ("extreme_c14_full", "evolve_c17_bptt", "evolve_c18_clean_fp", "evolve_rep_val_v123", "evolve_v4_wave3", "evolve_v5_wave3", "evolve_v6_wave3", "evolve_v7_wave3", "evolve_v12_apex"):
+            for watch_arm in ("c15_resolved", "c17_bptt_seq", "c18_clean_fp", "v1_proven_core", "v2_zero_const_asym", "v3_zero_const_vsub", "v4_rep_val_final", "v5_rep_val_clean", "v6_bellman_breakthrough", "v7_pmcc_final", "v8_pmcc_paramfree", "v12_apex", "v12_apex_fast", "p1_mpo_actor", "p2_oac_return", "p3_utd050"):
                 if watch_arm not in saved_arms_canon:
                     if all((res_dir / watch_arm / f"{ct}_seed{cs}.json").exists() for ct in ALL_TASKS for cs in (0, 1, 2)):
                         aggregate_summary(
@@ -926,7 +1006,7 @@ def main() -> None:
         launched_any = True
         while pending and launched_any:
             launched_any = False
-            is_split_mode = args.mode in ("extreme_c14_full", "evolve_c17_bptt", "evolve_c18_clean_fp", "evolve_rep_val_v123", "evolve_v4_wave3", "evolve_v5_wave3", "evolve_v6_wave3", "evolve_v7_wave3", "heldout_2026_hard")
+            is_split_mode = args.mode in ("extreme_c14_full", "evolve_c17_bptt", "evolve_c18_clean_fp", "evolve_rep_val_v123", "evolve_v4_wave3", "evolve_v5_wave3", "evolve_v6_wave3", "evolve_v7_wave3", "heldout_2026_hard", "evolve_v12_apex")
             if is_split_mode and len(avail_gpus) >= 4:
                 has_pending_canon = any(((j[0], j[1], j[2]) not in ext_running_jobs) and (j[1] in TASK_SPECS or j[1].startswith("dmc_")) for j in pending)
                 has_active_canon = any((x[2][1] in TASK_SPECS or x[2][1].startswith("dmc_")) for g in avail_gpus for x in active_By_gpu[g]) or bool(
