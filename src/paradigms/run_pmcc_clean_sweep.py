@@ -625,6 +625,7 @@ def main() -> None:
                 for s in (0, 1, 2):
                     jobs.append((arm, ext_t, s, 2_000_000, 250_000, 128, 0.125, args.batch_size, 2))
         tasks = canon_order + ext_priority
+        seeds = [0, 1, 2]
         summary_out = root / "results" / "pmcc_v9_principled_summary.json"
     elif args.mode == "evolve_v10_clean_opt":
         default_arms = ["v10_pmcc_clean_opt", "m1_opt_averaging"]
@@ -664,6 +665,7 @@ def main() -> None:
                 for s in (0, 1, 2):
                     jobs.append((arm, ext_t, s, 2_000_000, 250_000, 128, 0.125, args.batch_size, 2))
         tasks = canon_order + ext_priority
+        seeds = [0, 1, 2]
         summary_out = root / "results" / "pmcc_v10_clean_opt_summary.json"
     elif args.mode == "evolve_v11_epistemic_saddle":
         default_arms = ["v11_pmcc_epistemic_saddle"]
@@ -703,6 +705,7 @@ def main() -> None:
                 for s in (0, 1, 2):
                     jobs.append((arm, ext_t, s, 2_000_000, 250_000, 128, 0.125, args.batch_size, 2))
         tasks = canon_order + ext_priority
+        seeds = [0, 1, 2]
         summary_out = root / "results" / "pmcc_v11_epistemic_saddle_summary.json"
     elif args.mode in ("extreme_c14_full", "evolve_c17_bptt", "evolve_c18_clean_fp", "evolve_v4_wave3", "evolve_v5_wave3", "evolve_v6_wave3", "evolve_v7_wave3"):
         if args.mode == "evolve_v7_wave3":
