@@ -1,7 +1,7 @@
 # All User Prompts — RL Exploration & PMCC Evolution
 
 - **Conversation ID:** `f5dfc86f-78b7-41e9-8f9b-77d419602335`
-- **Total Explicit User Prompts:** `268`
+- **Total Explicit User Prompts:** `274`
 
 ---
 
@@ -1081,3 +1081,27 @@ why this help?
 ### Prompt #268 (`2026-12-27T20:51:58Z`, step `5893`)
 
 so the problem is solved?
+
+### Prompt #269 (`2026-12-27T20:58:20Z`, step `5919`)
+
+what is the UTD, and why we have to use it, and why we have to use the tanh action head, and why have to do the 1-step Q? Q can see infinite horizon, why it would stuck when the critic know something good will happen and the local is a valley
+
+### Prompt #270 (`2026-12-27T21:02:36Z`, step `5921`)
+
+what do you mean revert to the average noisy policy, that heards super unreasonable why you do that
+
+### Prompt #271 (`2026-12-27T21:05:12Z`, step `5923`)
+
+but changing that will lead to new problem right? what is the purpose of the noise in the q?
+
+### Prompt #272 (`2026-12-27T21:06:53Z`, step `5925`)
+
+it is a lot and it is not organized, what problem is that truly solving
+
+### Prompt #273 (`2026-12-27T22:34:31Z`, step `5940`)
+
+progress
+
+### Prompt #274 (`2026-12-27T22:37:28Z`, step `5948`)
+
+too long, one sentence plain language takeaway

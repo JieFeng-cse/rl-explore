@@ -266,3 +266,9 @@
 {"prompt_number": 266, "step_index": 5889, "created_at": "2026-12-27T20:44:58Z", "prompt": "how it picks the 5 actions"}
 {"prompt_number": 267, "step_index": 5891, "created_at": "2026-12-27T20:48:57Z", "prompt": "why this help?"}
 {"prompt_number": 268, "step_index": 5893, "created_at": "2026-12-27T20:51:58Z", "prompt": "so the problem is solved?"}
+{"prompt_number": 269, "step_index": 5919, "created_at": "2026-12-27T20:58:20Z", "prompt": "what is the UTD, and why we have to use it, and why we have to use the tanh action head, and why have to do the 1-step Q? Q can see infinite horizon, why it would stuck when the critic know something good will happen and the local is a valley"}
+{"prompt_number": 270, "step_index": 5921, "created_at": "2026-12-27T21:02:36Z", "prompt": "what do you mean revert to the average noisy policy, that heards super unreasonable why you do that"}
+{"prompt_number": 271, "step_index": 5923, "created_at": "2026-12-27T21:05:12Z", "prompt": "but changing that will lead to new problem right? what is the purpose of the noise in the q?"}
+{"prompt_number": 272, "step_index": 5925, "created_at": "2026-12-27T21:06:53Z", "prompt": "it is a lot and it is not organized, what problem is that truly solving"}
+{"prompt_number": 273, "step_index": 5940, "created_at": "2026-12-27T22:34:31Z", "prompt": "progress"}
+{"prompt_number": 274, "step_index": 5948, "created_at": "2026-12-27T22:37:28Z", "prompt": "too long, one sentence plain language takeaway"}
