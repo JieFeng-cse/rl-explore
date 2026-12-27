@@ -148,6 +148,7 @@ VALID_CLEAN_ARMS = (
     "m3_schedule_free",
     "v9_pmcc_principled",
     "v10_pmcc_clean_opt",
+    "v11_pmcc_epistemic_saddle",
 )
 
 
@@ -267,11 +268,12 @@ class PMCCCleanConfig:
             "m3_schedule_free",
             "v9_pmcc_principled",
             "v10_pmcc_clean_opt",
+            "v11_pmcc_epistemic_saddle",
         )
 
     @property
     def use_opt_horizon_averaging(self) -> bool:
-        return self.arm in ("m1_opt_averaging", "v9_pmcc_principled", "v10_pmcc_clean_opt")
+        return self.arm in ("m1_opt_averaging", "v9_pmcc_principled", "v10_pmcc_clean_opt", "v11_pmcc_epistemic_saddle")
 
     @property
     def use_expl_exploit_coupling(self) -> bool:
@@ -288,6 +290,10 @@ class PMCCCleanConfig:
     @property
     def use_conservative_saddle_extract(self) -> bool:
         return self.arm == "v10_pmcc_clean_opt"
+
+    @property
+    def use_epistemic_saddle_extract(self) -> bool:
+        return self.arm == "v11_pmcc_epistemic_saddle"
 
     @property
     def _is_v7_family(self) -> bool:
@@ -2819,6 +2825,25 @@ def train_pmcc_clean(
                         ev_act_q["raw_var_z"][B:].detach() + 1e-6
                     )
                     z_break = (q_rep_cons - q_det_opt) / denom
+                    w_break = F.relu(z_break) / (1.0 + F.relu(z_break))
+                    jump_frac = (w_break > 0.0).float().mean()
+                jump_loss = 0.5 * (w_break * (pi_det - a_0).pow(2).mean(dim=-1)).mean()
+            elif cfg.use_epistemic_saddle_extract:
+                with torch.no_grad():
+                    # Epistemic-Dominance Multi-Horizon Saddle Extraction (`v11_pmcc_epistemic_saddle`):
+                    #   - Avoids bimodal `raw_var_z(s_0, pi_det)` self-blocking at sharp bifurcations (`-54 vs +3000` latch)
+                    #     AND parametric critic rarity smoothing at 1:3000 saddle frames by comparing precision-weighted
+                    #     multi-horizon return `y_mix` against `max(J_det, Q_max(pi_det)) + |Q_1 - Q_2| + mad_2std_ema`
+                    #     (where 50%-breakdown `mad_2std_ema` stays anchored to Stage-1 spread on deceptive plateaus,
+                    #     while filtering out `< 2 sigma` single-basin fluctuations on smooth unimodal tasks).
+                    #   - Pulls ONLY deterministic centerline `pi_det` (`log_std` untouched for SAC entropy control).
+                    q_det_ep = (ev_act_q["q_max"][B:] - ev_act_q["q_min"][B:]).detach()
+                    q_det_ucb = (
+                        torch.maximum(j_det_c.detach(), ev_act_q["q_max"][B:].detach())
+                        + q_det_ep
+                        + mad_2std_ema
+                    )
+                    z_break = (y_mix - q_det_ucb) / denom
                     w_break = F.relu(z_break) / (1.0 + F.relu(z_break))
                     jump_frac = (w_break > 0.0).float().mean()
                 jump_loss = 0.5 * (w_break * (pi_det - a_0).pow(2).mean(dim=-1)).mean()
