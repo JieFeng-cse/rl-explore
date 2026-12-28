@@ -1,7 +1,7 @@
 # All User Prompts — RL Exploration & PMCC Evolution
 
 - **Conversation ID:** `f5dfc86f-78b7-41e9-8f9b-77d419602335`
-- **Total Explicit User Prompts:** `292`
+- **Total Explicit User Prompts:** `295`
 
 ---
 
@@ -1177,3 +1177,15 @@ that makes sense, can you implement and test that and evolve based on that
 ### Prompt #292 (`2026-12-28T20:20:52Z`, step `6689`)
 
 report the progress? seems we are losing?
+
+### Prompt #293 (`2026-12-28T21:23:19Z`, step `6725`)
+
+in plain, shortest language, what is the problem
+
+### Prompt #294 (`2026-12-28T21:25:17Z`, step `6727`)
+
+why that problem did not show up before?
+
+### Prompt #295 (`2026-12-28T21:33:20Z`, step `6729`)
+
+should we drop the multi-step rollout?
