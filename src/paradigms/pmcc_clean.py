@@ -162,6 +162,9 @@ VALID_CLEAN_ARMS = (
     # Wave-5C Undiluted Multi-Horizon Trajectory Peak (`y_traj_best`) + Decoupled Variance-Only OAC + Action-Deviation Credit Hygiene:
     "v14_apex",
     "v14_clean_enc",
+    # Wave-5D Anti-Ratchet Target-Epistemic Horizon Precision (`pos_lag <= 1.6`, linear `alive_subopt <= 3.5`, `4/B` floor) + Bimodal-Safe MAD Trajectory Extraction:
+    "v15_apex",
+    "v15_clean_enc",
 )
 
 
@@ -274,8 +277,15 @@ class PMCCCleanConfig:
         )
 
     @property
-    def _is_v14_family(self) -> bool:
+    def _is_v15_family(self) -> bool:
         return self.arm in (
+            "v15_apex",
+            "v15_clean_enc",
+        )
+
+    @property
+    def _is_v14_family(self) -> bool:
+        return self._is_v15_family or self.arm in (
             "v14_apex",
             "v14_clean_enc",
         )
@@ -332,7 +342,15 @@ class PMCCCleanConfig:
 
     @property
     def use_undiluted_traj_jump(self) -> bool:
-        return self._is_v14_family
+        return self.arm in ("v14_apex", "v14_clean_enc")
+
+    @property
+    def use_bimodal_safe_traj_jump(self) -> bool:
+        return self._is_v15_family
+
+    @property
+    def use_anti_ratchet_precision(self) -> bool:
+        return self._is_v15_family
 
     @property
     def use_decoupled_sigma_oac(self) -> bool:
@@ -522,7 +540,7 @@ class PMCCCleanConfig:
     @property
     def use_sys_id(self) -> bool:
         if self._is_v7_family:
-            return self.arm not in ("z1_no_sys_id", "v14_clean_enc")
+            return self.arm not in ("z1_no_sys_id", "v14_clean_enc", "v15_clean_enc")
         if self._is_v_family or self._is_c18_family or self.arm in ("k3_no_sys_id", "f3_no_sys_id", "g3_no_sys_id", "h2_no_sys_id"):
             return False
         return self._is_c14_family or self._is_c13_family or self.arm in (
@@ -1547,17 +1565,18 @@ class CleanMultiHorizonCritic(nn.Module):
         gamma: float,
         s_reg: torch.Tensor,
         use_dev_credit_hygiene: bool = False,
+        use_anti_ratchet: bool = False,
         return_y_best: bool = False,
     ) -> Any:
         """
-        Bayes-Optimal Target-Epistemic Multi-Horizon Precision (`m1_opt_averaging` / `v9_pmcc_principled` / `v14_apex`):
+        Bayes-Optimal Target-Epistemic Multi-Horizon Precision (`m1_opt_averaging` / `v15_apex`):
           - `sig_boot_sq_vec` (`[B, 4]`): evaluated at the actual bootstrap target states `s_{t+h}` rather than
             bimodal source `(s_t, a_t)`, preventing sharp bimodal bottleneck transitions (`AdroitHandDoor`, `StackCube`)
             from falsely penalizing `1`-step Bellman `Y_1`.
-          - Unclamped squared breakthrough lag `pos_lag_sq` (`0` artificial `1.60` cap) so `10-25 sigma` breakthroughs
-            propagate at `>99%` purity in one update.
-          - Unclamped quadratic exploration-fumble suboptimality on `alive == 1` (`0` artificial `3.50` cap) while
-            preserving zero-noise discounting on `Hopper-Delayed50`.
+          - When `use_anti_ratchet=True` (`v15`): eliminates the one-way self-sealing overestimation ratchet on
+            non-terminating `alive == 1` multi-stage tasks (`AdroitHandDoor`, `Unitree G1 PlaceApple`, `PegInsertSide`)
+            by bounding upward 1-episode lag `pos_lag_sq <= 1.60` and linear downward `alive_subopt <= 3.50` so real
+            disconfirming multi-step rollouts continuously ground `Q(s, a)` back to reality.
         """
         inv_s = 1.0 / s_reg
         y_1 = y_all[:, 0:1]
@@ -1573,29 +1592,37 @@ class CleanMultiHorizonCritic(nn.Module):
         z_pos = (y_all - y_1) / (sigma_delta + 0.04 * s_reg + 1e-6)
 
         if use_dev_credit_hygiene:
-            trust_vec = torch.exp(-0.20 * ex_dev_vec - 0.08 * raw_dev_vec - 0.20 * is_old_vec * var_acc)
+            trust_vec = torch.exp(-0.20 * ex_dev_vec - 0.08 * raw_dev_vec - 0.25 * is_old_vec * var_acc)
         else:
             trust_vec = torch.exp(-0.20 * ex_dev_vec - 0.15 * is_old_vec * var_acc)
         trusted_gain = trust_vec * F.relu(y_all - y_1 - 0.15 * sigma_delta)
         trusted_y = y_1 + trusted_gain
         y_best = trusted_y.max(dim=-1, keepdim=True).values
-        pos_lag_sq = torch.clamp(((y_best - trusted_y) * inv_s).pow(2), max=1e4)
+        lag_cap = 1.60 if use_anti_ratchet else 1e4
+        pos_lag_sq = torch.clamp(((y_best - trusted_y) * inv_s).pow(2), max=lag_cap)
 
         nonbreak_gate = 0.20 + 0.80 * torch.sigmoid(2.0 * (1.0 - z_pos))
         if use_dev_credit_hygiene:
-            off_traj_var = nonbreak_gate * (0.14 * raw_dev_vec + 0.25 * is_old_vec * var_acc)
+            off_traj_var = nonbreak_gate * (0.16 * raw_dev_vec + 0.30 * is_old_vec * var_acc)
         else:
             off_traj_var = nonbreak_gate * (0.06 * raw_dev_vec + 0.16 * is_old_vec * var_acc)
         boot_err = gamma2n * alive_vec * sig_boot_sq_vec + 0.18 * var_acc + off_traj_var
 
         old_crash_err = 2.20 * is_old_vec * neg_drop * (1.0 + neg_drop)
-        crash_subopt = torch.clamp(2.20 * neg_drop * raw_dev_vec * (1.0 + 0.5 * neg_drop) + old_crash_err, max=1e4)
-        alive_subopt = torch.clamp(
-            2.20 * neg_drop * (0.15 + (0.45 * raw_dev_vec + 0.35 * ex_dev_vec) * (1.0 + 0.5 * neg_drop)), max=1e4
-        )
+        if use_anti_ratchet:
+            crash_subopt = 2.20 * neg_drop * raw_dev_vec + old_crash_err
+            alive_subopt = torch.clamp(
+                2.20 * neg_drop * (0.15 + 0.45 * raw_dev_vec + 0.35 * ex_dev_vec), max=3.50
+            )
+            eps_reg = 4.0 / float(max(self.num_bins, 1))
+        else:
+            crash_subopt = torch.clamp(2.20 * neg_drop * raw_dev_vec * (1.0 + 0.5 * neg_drop) + old_crash_err, max=1e4)
+            alive_subopt = torch.clamp(
+                2.20 * neg_drop * (0.15 + (0.45 * raw_dev_vec + 0.35 * ex_dev_vec) * (1.0 + 0.5 * neg_drop)), max=1e4
+            )
+            eps_reg = 1.0 / float(max(self.num_bins, 1))
         subopt_err = torch.where(alive_vec > 0.5, alive_subopt, crash_subopt)
 
-        eps_reg = 1.0 / float(max(self.num_bins, 1))
         inv_err = 1.0 / (boot_err + subopt_err + pos_lag_sq + eps_reg)
         w_out = inv_err / torch.sum(inv_err, dim=-1, keepdim=True)
         if return_y_best:
@@ -1941,7 +1968,7 @@ def train_pmcc_clean(
         num_bins=cfg.num_bins,
         sys_stem_grad_scale=(
             1.0
-            if (not cfg._is_v7_family or cfg.arm in ("z7_no_stem_damp", "v14_clean_enc"))
+            if (not cfg._is_v7_family or cfg.arm in ("z7_no_stem_damp", "v14_clean_enc", "v15_clean_enc"))
             else (0.0 if (cfg.arm in ("z8_detach_sys_stem", "v8_pmcc_paramfree") or cfg._is_v9_family) else 0.25)
         ),
     ).to(device)
@@ -2385,6 +2412,7 @@ def train_pmcc_clean(
                                 cfg.gamma,
                                 s_base,
                                 use_dev_credit_hygiene=cfg.use_dev_credit_hygiene,
+                                use_anti_ratchet=cfg.use_anti_ratchet_precision,
                                 return_y_best=True,
                             )
                         else:
@@ -3070,6 +3098,20 @@ def train_pmcc_clean(
                     a_0, mu_cur_mpo, torch.clamp(lstd.detach(), min=-1.0)
                 )
                 jump_loss = -(jump_coeff * w_adv * logp_buf).mean()
+            elif cfg.use_bimodal_safe_traj_jump:
+                assert mu_cur_mpo is not None
+                with torch.no_grad():
+                    ev_det = critic_targ.evaluate(s_0_ctrl, pi_det.detach(), val_dist, s_base)
+                    q_det_ep = ev_det["q_max"] - ev_det["q_min"]
+                    q_thresh_det = ev_det["q_max"] + q_det_ep + mad_2std_ema
+                    jump_coeff = torch.clamp(alpha, min=0.05)
+                    z_adv = F.relu((y_traj_best - q_thresh_det) / (denom + 1e-6))
+                    w_adv = z_adv / (1.0 + 0.25 * z_adv)
+                    jump_frac = (w_adv > 0.0).float().mean()
+                logp_buf, _ = tanh_gaussian_logp_and_mahal(
+                    a_0, mu_cur_mpo, torch.clamp(lstd.detach(), min=-1.0)
+                )
+                jump_loss = -(jump_coeff * w_adv * logp_buf).mean()
             else:
                 jump_loss = torch.zeros((), dtype=torch.float32, device=device)
                 jump_frac = torch.zeros((), dtype=torch.float32, device=device)
@@ -3220,7 +3262,7 @@ def train_pmcc_clean(
                 f"[{cfg.algo_name} | {task_id:22s} | s{seed}] step={step_num:7d} "
                 f"IQM={ev['iqm_return']:8.1f} Mean={ev['mean_return']:8.1f}{succ_s} "
                 f"Q={float(diag_buf[2]):6.1f} S={float(diag_buf[15]):5.1f}/{float(diag_buf[3]):5.1f} "
-                f"{w_s} lamP={float(diag_buf[4]):.2f} a={float(diag_buf[10]):.4f} t={ev['wall_time_sec']:5.1f}s",
+                f"{w_s} lamP={float(diag_buf[4]):.2f} jf={float(diag_buf[1]):.3f} a={float(diag_buf[10]):.4f} t={ev['wall_time_sec']:5.1f}s",
                 flush=True,
             )
         return ev
