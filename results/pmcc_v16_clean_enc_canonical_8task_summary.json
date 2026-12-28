@@ -1,0 +1,320 @@
+{
+  "arms": [
+    "v16_clean_enc"
+  ],
+  "tasks": [
+    "humanoid",
+    "dmc_humanoid_walk",
+    "mw_drawer_open",
+    "mw_peg_insert",
+    "dmc_cartpole_sparse",
+    "hopper_delayed50",
+    "walker2d_posonly",
+    "halfcheetah_latentphys"
+  ],
+  "seeds": [
+    0,
+    1,
+    2
+  ],
+  "results": {
+    "v16_clean_enc": {
+      "humanoid": {
+        "n_seeds": 3,
+        "final_iqm_mean": 8837.98,
+        "final_iqm_std": 359.68,
+        "aulc_iqm_mean": 5960.49,
+        "final_success_rate_mean": null,
+        "mean_wall_sec": 13440.9,
+        "seed_final_iqms": [
+          8416.35,
+          8802.38,
+          9295.22
+        ],
+        "seed_final_succs": [],
+        "mean_final_alpha": 0.00157,
+        "mean_actor_grad_norm": 0.0164,
+        "w_horizons": [
+          [
+            0.5732,
+            0.3127,
+            0.0863,
+            0.0278
+          ],
+          [
+            0.5361,
+            0.3299,
+            0.1006,
+            0.0334
+          ],
+          [
+            0.5918,
+            0.3031,
+            0.079,
+            0.0261
+          ]
+        ]
+      },
+      "dmc_humanoid_walk": {
+        "n_seeds": 3,
+        "final_iqm_mean": 611.93,
+        "final_iqm_std": 214.59,
+        "aulc_iqm_mean": 235.22,
+        "final_success_rate_mean": null,
+        "mean_wall_sec": 12790.3,
+        "seed_final_iqms": [
+          575.71,
+          369.1,
+          890.98
+        ],
+        "seed_final_succs": [],
+        "mean_final_alpha": 0.00338,
+        "mean_actor_grad_norm": 0.01,
+        "w_horizons": [
+          [
+            0.6443,
+            0.2783,
+            0.058,
+            0.0195
+          ],
+          [
+            0.675,
+            0.2617,
+            0.0475,
+            0.0158
+          ],
+          [
+            0.557,
+            0.3246,
+            0.0866,
+            0.0318
+          ]
+        ]
+      },
+      "mw_drawer_open": {
+        "n_seeds": 3,
+        "final_iqm_mean": 4816.1,
+        "final_iqm_std": 3.64,
+        "aulc_iqm_mean": 4320.78,
+        "final_success_rate_mean": 1.0,
+        "mean_wall_sec": 4764.4,
+        "seed_final_iqms": [
+          4811.97,
+          4815.5,
+          4820.84
+        ],
+        "seed_final_succs": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "mean_final_alpha": 0.00516,
+        "mean_actor_grad_norm": 0.2496,
+        "w_horizons": [
+          [
+            0.3839,
+            0.3489,
+            0.178,
+            0.0892
+          ],
+          [
+            0.3455,
+            0.3285,
+            0.2166,
+            0.1094
+          ],
+          [
+            0.3359,
+            0.3218,
+            0.2255,
+            0.1168
+          ]
+        ]
+      },
+      "mw_peg_insert": {
+        "n_seeds": 3,
+        "final_iqm_mean": 3918.24,
+        "final_iqm_std": 1000.16,
+        "aulc_iqm_mean": 1908.43,
+        "final_success_rate_mean": 0.7708,
+        "mean_wall_sec": 5444.6,
+        "seed_final_iqms": [
+          4622.31,
+          2503.8,
+          4628.6
+        ],
+        "seed_final_succs": [
+          0.9375,
+          0.5,
+          0.875
+        ],
+        "mean_final_alpha": 0.00085,
+        "mean_actor_grad_norm": 0.1028,
+        "w_horizons": [
+          [
+            0.3836,
+            0.3107,
+            0.1913,
+            0.1145
+          ],
+          [
+            0.6927,
+            0.2408,
+            0.0474,
+            0.0192
+          ],
+          [
+            0.4528,
+            0.3322,
+            0.1445,
+            0.0705
+          ]
+        ]
+      },
+      "dmc_cartpole_sparse": {
+        "n_seeds": 3,
+        "final_iqm_mean": 746.25,
+        "final_iqm_std": 37.77,
+        "aulc_iqm_mean": 377.8,
+        "final_success_rate_mean": null,
+        "mean_wall_sec": 4900.0,
+        "seed_final_iqms": [
+          747.25,
+          699.5,
+          792.0
+        ],
+        "seed_final_succs": [],
+        "mean_final_alpha": 0.00104,
+        "mean_actor_grad_norm": 0.1506,
+        "w_horizons": [
+          [
+            0.613,
+            0.291,
+            0.0689,
+            0.0271
+          ],
+          [
+            0.3224,
+            0.2913,
+            0.2255,
+            0.1608
+          ],
+          [
+            0.3385,
+            0.3079,
+            0.2098,
+            0.1438
+          ]
+        ]
+      },
+      "hopper_delayed50": {
+        "n_seeds": 3,
+        "final_iqm_mean": 1108.65,
+        "final_iqm_std": 57.34,
+        "aulc_iqm_mean": 1028.76,
+        "final_success_rate_mean": null,
+        "mean_wall_sec": 8188.3,
+        "seed_final_iqms": [
+          1038.86,
+          1107.78,
+          1179.31
+        ],
+        "seed_final_succs": [],
+        "mean_final_alpha": 0.00302,
+        "mean_actor_grad_norm": 0.0445,
+        "w_horizons": [
+          [
+            0.6046,
+            0.2935,
+            0.0773,
+            0.0247
+          ],
+          [
+            0.5959,
+            0.2992,
+            0.0791,
+            0.0258
+          ],
+          [
+            0.5766,
+            0.3082,
+            0.086,
+            0.0291
+          ]
+        ]
+      },
+      "walker2d_posonly": {
+        "n_seeds": 3,
+        "final_iqm_mean": 2896.34,
+        "final_iqm_std": 241.47,
+        "aulc_iqm_mean": 2122.51,
+        "final_success_rate_mean": null,
+        "mean_wall_sec": 7677.3,
+        "seed_final_iqms": [
+          2618.53,
+          2863.26,
+          3207.23
+        ],
+        "seed_final_succs": [],
+        "mean_final_alpha": 0.00164,
+        "mean_actor_grad_norm": 0.0099,
+        "w_horizons": [
+          [
+            0.6293,
+            0.2871,
+            0.0632,
+            0.0204
+          ],
+          [
+            0.6149,
+            0.297,
+            0.0659,
+            0.0222
+          ],
+          [
+            0.56,
+            0.3153,
+            0.0912,
+            0.0335
+          ]
+        ]
+      },
+      "halfcheetah_latentphys": {
+        "n_seeds": 3,
+        "final_iqm_mean": 2002.87,
+        "final_iqm_std": 901.03,
+        "aulc_iqm_mean": 1516.47,
+        "final_success_rate_mean": null,
+        "mean_wall_sec": 6244.4,
+        "seed_final_iqms": [
+          1428.14,
+          3275.14,
+          1305.34
+        ],
+        "seed_final_succs": [],
+        "mean_final_alpha": 0.01221,
+        "mean_actor_grad_norm": 0.0455,
+        "w_horizons": [
+          [
+            0.4879,
+            0.3279,
+            0.1214,
+            0.0629
+          ],
+          [
+            0.5323,
+            0.3262,
+            0.0984,
+            0.0431
+          ],
+          [
+            0.5198,
+            0.3206,
+            0.1077,
+            0.0519
+          ]
+        ]
+      }
+    }
+  }
+}
