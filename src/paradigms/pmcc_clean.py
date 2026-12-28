@@ -180,6 +180,9 @@ VALID_CLEAN_ARMS = (
     # Wave-7 Stage-Local Advantage Scaling & Learning-Progress Frontier Curiosity (per-state within-state action-contrast `denom_vec` preventing later-stage across-state values from crushing earlier-stage gradients, plus learning-progress stagnation-gated dimensionless world-model curiosity & directional variance):
     "v20_apex",
     "v20_clean_enc",
+    # Wave-8 Pure-Value Actor + State-Safe Real-Environment Rollout Exploration (zero world-model curiosity gradient in actor_loss, zero target-entropy bump, per-state within-state action-contrast scaling `denom_vec`, confidence-weighted 3-step world-model value derivatives, and slow median-LP-gated state-safe AR(1) rollout probing):
+    "v21_apex",
+    "v21_clean_enc",
 )
 
 
@@ -292,8 +295,15 @@ class PMCCCleanConfig:
         )
 
     @property
-    def _is_v20_family(self) -> bool:
+    def _is_v21_family(self) -> bool:
         return self.arm in (
+            "v21_apex",
+            "v21_clean_enc",
+        )
+
+    @property
+    def _is_v20_family(self) -> bool:
+        return self._is_v21_family or self.arm in (
             "v20_apex",
             "v20_clean_enc",
         )
@@ -419,6 +429,10 @@ class PMCCCleanConfig:
         return self._is_v20_family
 
     @property
+    def use_rollout_stage_exploration(self) -> bool:
+        return self._is_v21_family
+
+    @property
     def use_anti_ratchet_precision(self) -> bool:
         return self._is_v15_family
 
@@ -532,7 +546,7 @@ class PMCCCleanConfig:
 
     @property
     def use_plateau_curiosity(self) -> bool:
-        if self.arm in ("w4_no_curiosity", "x4_no_curiosity", "y4_no_curiosity", "z5_no_curiosity"):
+        if self.use_rollout_stage_exploration or self.arm in ("w4_no_curiosity", "x4_no_curiosity", "y4_no_curiosity", "z5_no_curiosity"):
             return False
         return self.arm == "c16_curiosity" or self._is_v_family or (self._is_c18_family and self.arm != "j4_no_curiosity_gate")
 
@@ -619,6 +633,7 @@ class PMCCCleanConfig:
                 "v18_clean_enc",
                 "v19_clean_enc",
                 "v20_clean_enc",
+                "v21_clean_enc",
             )
         if self._is_v_family or self._is_c18_family or self.arm in ("k3_no_sys_id", "f3_no_sys_id", "g3_no_sys_id", "h2_no_sys_id"):
             return False
@@ -2130,6 +2145,7 @@ def train_pmcc_clean(
                     "v18_clean_enc",
                     "v19_clean_enc",
                     "v20_clean_enc",
+                    "v21_clean_enc",
                 )
             )
             else (0.0 if (cfg.arm in ("z8_detach_sys_stem", "v8_pmcc_paramfree") or cfg._is_v9_family) else 0.25)
@@ -2272,10 +2288,11 @@ def train_pmcc_clean(
     ce_gn_fast_ema = torch.tensor(0.10, dtype=torch.float32, device=device)
     ce_gn_base_ema = torch.tensor(0.10, dtype=torch.float32, device=device)
     lp_init_done = torch.tensor(0.0, dtype=torch.float32, device=device)
+    stag_rollout_ema = torch.tensor(0.0, dtype=torch.float32, device=device)
     dev_step_ema = torch.tensor(0.15, dtype=torch.float32, device=device)
     disagree_ema = torch.tensor(0.10, dtype=torch.float32, device=device)
     ema_decay = torch.tensor(0.0, dtype=torch.float32, device=device)
-    diag_buf = torch.zeros((16,), dtype=torch.float32, device=device)
+    diag_buf = torch.zeros((17,), dtype=torch.float32, device=device)
 
     def encode_targ_windows(b_obs: torch.Tensor, b_act_prev7: torch.Tensor) -> Tuple[torch.Tensor, torch.Tensor]:
         no8 = norm_obs_torch(b_obs)
@@ -3196,7 +3213,11 @@ def train_pmcc_clean(
                 act_scale_ema.mul_(ema_decay).add_((1.0 - ema_decay) * b_act_sc)
                 disagree_ema.mul_(ema_decay).add_((1.0 - ema_decay) * disagree.detach().mean())
                 ema_decay.fill_(eff_ema_decay)
-                if cfg.use_stage_local_lp:
+                if cfg.use_rollout_stage_exploration:
+                    q_fast_ema.copy_(torch.where(lp_init_done > 0.5, 0.99 * q_fast_ema + 0.01 * j_med, j_med))
+                    q_slow_ema.copy_(torch.where(lp_init_done > 0.5, 0.9995 * q_slow_ema + 0.0005 * j_med, j_med))
+                    lp_init_done.fill_(1.0)
+                elif cfg.use_stage_local_lp:
                     j_det_mean = j_det_c.detach().mean()
                     q_fast_ema.copy_(torch.where(lp_init_done > 0.5, 0.98 * q_fast_ema + 0.02 * j_det_mean, j_det_mean))
                     q_slow_ema.copy_(torch.where(lp_init_done > 0.5, 0.999 * q_slow_ema + 0.001 * j_det_mean, j_det_mean))
@@ -3205,7 +3226,19 @@ def train_pmcc_clean(
             alpha = log_alpha.exp().detach()
             plateau_gate = sig_boot_sq.mean().detach()
             stag_gate = plateau_gate
-            if cfg.use_stage_local_lp:
+            if cfg.use_rollout_stage_exploration:
+                denom_vec = torch.sqrt((2.5 * act_diff_i).pow(2) + act_scale_ema.pow(2) + 1.0)
+                denom = torch.sqrt(act_scale_ema.pow(2) + 1.0)
+                with torch.no_grad():
+                    lp_med = F.relu(q_fast_ema - q_slow_ema) / (mad_2std_ema + 1.0)
+                    div_ratio = mad_2std_ema / (ret_scale_ema + 1.0)
+                    ce_act_ratio = torch.clamp(ce_gn_fast_ema / (ce_gn_base_ema + 1e-4), 0.0, 2.0)
+                    active_prog = 3.0 * lp_med + 2.0 * div_ratio * ce_act_ratio
+                    stag_inst = torch.clamp(torch.exp(-2.0 * active_prog), min=0.0, max=1.0)
+                    stag_lr = torch.where(stag_inst > stag_rollout_ema, 0.0005, 0.005)
+                    stag_rollout_ema.add_(stag_lr * (stag_inst - stag_rollout_ema))
+                stag_gate = stag_rollout_ema
+            elif cfg.use_stage_local_lp:
                 denom_vec = torch.sqrt((2.5 * act_diff_i).pow(2) + act_scale_ema.pow(2) + 1.0)
                 denom = torch.sqrt(act_scale_ema.pow(2) + 1.0)
                 lp_val = F.relu(q_fast_ema - q_slow_ema) / (act_scale_ema + 1.0)
@@ -3226,7 +3259,7 @@ def train_pmcc_clean(
             else:
                 denom = torch.clamp(ret_scale_ema, min=0.05)
                 denom_vec = denom
-            if cfg.use_oac_return_units and (not cfg.keep_zero_rew_curiosity_with_oac):
+            if cfg.use_rollout_stage_exploration or (cfg.use_oac_return_units and (not cfg.keep_zero_rew_curiosity_with_oac)):
                 pess_term = torch.zeros_like(disagree)
             elif cfg.use_stage_local_lp and cfg.use_plateau_curiosity:
                 # Learning-progress stagnation-gated dimensionless frontier curiosity on `d_stoch` ONLY (`pi_det` calm!):
@@ -3420,7 +3453,16 @@ def train_pmcc_clean(
             if cfg.use_decoupled_sigma_oac:
                 assert pi_sigma_only is not None
                 ev_ep_sig = critic.evaluate(s_0_ctrl, pi_sigma_only, val_dist, s_base)
-                if cfg.use_stage_local_lp:
+                if cfg.use_rollout_stage_exploration:
+                    ep_dir_gain = (ev_ep_sig["q_max"] - ev_ep_sig["q_min"]) - (
+                        ev_act_q["q_max"][B:] - ev_act_q["q_min"][B:]
+                    ).detach()
+                    ep_gate = torch.clamp(
+                        2.0 * torch.clamp(sig_boot_sq.mean().detach() - 0.08, min=0.0) + 12.0 * alpha,
+                        max=0.50,
+                    )
+                    ep_sigma_term = ep_gate * (ep_dir_gain / denom_vec)
+                elif cfg.use_stage_local_lp:
                     ep_dir_gain = (ev_ep_sig["q_max"] - ev_ep_sig["q_min"]) - (
                         ev_act_q["q_max"][B:] - ev_act_q["q_min"][B:]
                     ).detach()
@@ -3492,7 +3534,7 @@ def train_pmcc_clean(
                     for p_pol, p_a in zip(actor_polyak_p_t, actor_p_t):
                         p_pol.lerp_(p_a, sf_ct)
 
-            if cfg.use_stage_local_lp:
+            if cfg.use_stage_local_lp and (not cfg.use_rollout_stage_exploration):
                 eff_targ_ent = targ_ent_per_dim + 0.12 * stag_gate
             elif cfg.use_expl_exploit_coupling:
                 eff_targ_ent = targ_ent_per_dim + 0.35 * plateau_gate
@@ -3523,6 +3565,7 @@ def train_pmcc_clean(
             diag_buf[13] = e_gn_t
             diag_buf[14] = a_gn_t
             diag_buf[15] = mad_2std_ema
+            diag_buf[16] = stag_rollout_ema
 
     learner_graph: Optional[torch.cuda.CUDAGraph] = None
 
@@ -3559,6 +3602,18 @@ def train_pmcc_clean(
         ar_rhos = np.linspace(cfg.ar1_rho_min, cfg.ar1_rho_max, N_envs, dtype=np.float32)[:, None]
     ar_innov = np.sqrt(np.maximum(1.0 - ar_rhos * ar_rhos, 0.0)).astype(np.float32)
     ar1_eps = rng.standard_normal((N_envs, act_dim)).astype(np.float32)
+    if N_envs <= 1:
+        env_expl_prof_np = np.array([[0.22]], dtype=np.float32)
+    else:
+        n_pure = N_envs // 2
+        env_expl_prof_np = np.concatenate(
+            [
+                np.zeros((n_pure,), dtype=np.float32),
+                np.linspace(0.12, 0.36, N_envs - n_pure, dtype=np.float32),
+            ],
+            axis=0,
+        )[:, None]
+    env_expl_prof_gpu = torch.as_tensor(env_expl_prof_np, dtype=torch.float32, device=device)
     t0 = time.perf_counter()
 
     def do_eval(step_num: int) -> Dict[str, Any]:
@@ -3575,11 +3630,12 @@ def train_pmcc_clean(
         if verbose:
             succ_s = f" succ={ev['success_rate']*100:5.1f}%" if "success_rate" in ev else ""
             w_s = f"w=[{diag_buf[5]:.2f},{diag_buf[6]:.2f},{diag_buf[7]:.2f},{diag_buf[8]:.2f}]"
+            st_s = f" st={float(diag_buf[16]):.2f}" if cfg.use_rollout_stage_exploration else f" jf={float(diag_buf[1]):.3f}"
             print(
                 f"[{cfg.algo_name} | {task_id:22s} | s{seed}] step={step_num:7d} "
                 f"IQM={ev['iqm_return']:8.1f} Mean={ev['mean_return']:8.1f}{succ_s} "
                 f"Q={float(diag_buf[2]):6.1f} S={float(diag_buf[15]):5.1f}/{float(diag_buf[3]):5.1f} "
-                f"{w_s} lamP={float(diag_buf[4]):.2f} jf={float(diag_buf[1]):.3f} a={float(diag_buf[10]):.4f} t={ev['wall_time_sec']:5.1f}s",
+                f"{w_s} lamP={float(diag_buf[4]):.2f}{st_s} a={float(diag_buf[10]):.4f} t={ev['wall_time_sec']:5.1f}s",
                 flush=True,
             )
         return ev
@@ -3605,11 +3661,32 @@ def train_pmcc_clean(
                     s_c, _, _, _ = enc_targ.encode_window(no8_t, nd7_t, ha7_t)
                     mu_c, lstd_c = actor(s_c)
                     det_c_gpu_cur = torch.tanh(mu_c)
-                    mu_np = mu_c.cpu().numpy()
-                    det_c = np.tanh(mu_np)
-                    std_c = np.maximum(np.exp(lstd_c.cpu().numpy()), cfg.min_expl_std)
-                    act_np = np.tanh(mu_np + std_c * ar1_eps).astype(np.float32)
-                    expl_dev_np = np.mean(np.square(act_np - det_c), axis=-1).astype(np.float32)
+                    if cfg.use_rollout_stage_exploration:
+                        ar1_eps_t = torch.as_tensor(ar1_eps, dtype=torch.float32, device=device)
+                        base_std_t = torch.clamp(lstd_c.exp(), min=cfg.min_expl_std)
+                        raw_extra_t = stag_rollout_ema * env_expl_prof_gpu
+                        a_cand_t = torch.tanh(mu_c + (base_std_t + raw_extra_t) * ar1_eps_t)
+                        s_roll_scale = torch.sqrt(torch.minimum(ret_scale_ema, 2.0 * mad_2std_ema).pow(2) + 1.0)
+                        ev_roll = critic_targ.evaluate(
+                            torch.cat([s_c, s_c], dim=0),
+                            torch.cat([det_c_gpu_cur, a_cand_t], dim=0),
+                            val_dist,
+                            s_roll_scale,
+                        )
+                        q_det_r, q_cand_r = ev_roll["q_min"].chunk(2, dim=0)
+                        drop_denom = 0.25 * s_roll_scale + act_scale_ema + 1.0
+                        q_drop_norm = F.relu(q_det_r - q_cand_r) / drop_denom
+                        safety_w = torch.clamp(torch.exp(-1.25 * q_drop_norm), min=0.10, max=1.0).unsqueeze(-1)
+                        act_t = torch.tanh(mu_c + (base_std_t + safety_w * raw_extra_t) * ar1_eps_t)
+                        act_np = act_t.cpu().numpy()
+                        det_c = det_c_gpu_cur.cpu().numpy()
+                        expl_dev_np = np.mean(np.square(act_np - det_c), axis=-1).astype(np.float32)
+                    else:
+                        mu_np = mu_c.cpu().numpy()
+                        det_c = np.tanh(mu_np)
+                        std_c = np.maximum(np.exp(lstd_c.cpu().numpy()), cfg.min_expl_std)
+                        act_np = np.tanh(mu_np + std_c * ar1_eps).astype(np.float32)
+                        expl_dev_np = np.mean(np.square(act_np - det_c), axis=-1).astype(np.float32)
 
             if batch_env is not None:
                 nobs_np, robs_np, rew_np, term_np, done_np = batch_env.step(act_np)
@@ -3697,6 +3774,7 @@ def train_pmcc_clean(
         "critic_grad_norm": round(float(diag_buf[12].item()), 4),
         "encoder_grad_norm": round(float(diag_buf[13].item()), 4),
         "actor_grad_norm": round(float(diag_buf[14].item()), 4),
+        "final_stag_rollout": round(float(diag_buf[16].item()), 4),
     }
     if save_result:
         save_run_result(cfg.algo_name, task_id, seed, checkpoints, asdict(cfg), extra_metrics=extra, results_root=results_root)

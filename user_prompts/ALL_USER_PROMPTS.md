@@ -1,7 +1,7 @@
 # All User Prompts — RL Exploration & PMCC Evolution
 
 - **Conversation ID:** `f5dfc86f-78b7-41e9-8f9b-77d419602335`
-- **Total Explicit User Prompts:** `304`
+- **Total Explicit User Prompts:** `310`
 
 ---
 
@@ -1225,3 +1225,27 @@ when it master a stage, does the exploration grow systematically, I mean planned
 ### Prompt #304 (`2026-12-28T22:32:29Z`, step `6794`)
 
 is that tested？
+
+### Prompt #305 (`2026-12-28T22:37:59Z`, step `6802`)
+
+how it explore to breakthrough to a new stage?
+
+### Prompt #306 (`2026-12-28T22:40:21Z`, step `6806`)
+
+what do you mean a entropy bump, did I ask for that? the world model 3 step dont know new stage, how it help explore? the grad will not be reasonable?
+
+### Prompt #307 (`2026-12-28T22:42:06Z`, step `6808`)
+
+now do you use the world model curiosity to steer the actor weights?
+
+### Prompt #308 (`2026-12-28T22:46:12Z`, step `6822`)
+
+then in this case, how the world model is used, and do we still keep the 3-step world model
+
+### Prompt #309 (`2026-12-28T22:53:40Z`, step `6840`)
+
+yes, what is your plan based on the discussion
+
+### Prompt #310 (`2026-12-28T23:10:45Z`, step `6847`)
+
+launch
