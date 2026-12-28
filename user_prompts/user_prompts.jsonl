@@ -293,3 +293,6 @@
 {"prompt_number": 293, "step_index": 6725, "created_at": "2026-12-28T21:23:19Z", "prompt": "in plain, shortest language, what is the problem"}
 {"prompt_number": 294, "step_index": 6727, "created_at": "2026-12-28T21:25:17Z", "prompt": "why that problem did not show up before?"}
 {"prompt_number": 295, "step_index": 6729, "created_at": "2026-12-28T21:33:20Z", "prompt": "should we drop the multi-step rollout?"}
+{"prompt_number": 296, "step_index": 6738, "created_at": "2026-12-28T21:36:42Z", "prompt": "what is all your previous failures in shortest plain language"}
+{"prompt_number": 297, "step_index": 6740, "created_at": "2026-12-28T21:40:41Z", "prompt": "we are mainly fighting with the exploitation and exploration issue"}
+{"prompt_number": 298, "step_index": 6742, "created_at": "2026-12-28T21:46:18Z", "prompt": "so that is why we were trying to add the ppo style, but it failed too?"}

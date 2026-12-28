@@ -1,7 +1,7 @@
 # All User Prompts — RL Exploration & PMCC Evolution
 
 - **Conversation ID:** `f5dfc86f-78b7-41e9-8f9b-77d419602335`
-- **Total Explicit User Prompts:** `295`
+- **Total Explicit User Prompts:** `298`
 
 ---
 
@@ -1189,3 +1189,15 @@ why that problem did not show up before?
 ### Prompt #295 (`2026-12-28T21:33:20Z`, step `6729`)
 
 should we drop the multi-step rollout?
+
+### Prompt #296 (`2026-12-28T21:36:42Z`, step `6738`)
+
+what is all your previous failures in shortest plain language
+
+### Prompt #297 (`2026-12-28T21:40:41Z`, step `6740`)
+
+we are mainly fighting with the exploitation and exploration issue
+
+### Prompt #298 (`2026-12-28T21:46:18Z`, step `6742`)
+
+so that is why we were trying to add the ppo style, but it failed too?
