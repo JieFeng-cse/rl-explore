@@ -280,6 +280,7 @@ def main() -> None:
             "evolve_v16_apex",
             "evolve_v17_apex",
             "evolve_v18_apex",
+            "evolve_v19_apex",
             "heldout_2026_hard",
         ),
     )
@@ -1093,6 +1094,51 @@ def main() -> None:
         tasks = canon_order + ext_priority
         seeds = [0, 1, 2]
         summary_out = root / "results" / "pmcc_v18_apex_summary.json"
+    elif args.mode == "evolve_v19_apex":
+        default_arms = [
+            "v19_clean_enc",
+            "v19_apex",
+        ]
+        arms = [x.strip() for x in args.arms.split(",") if x.strip()] if args.arms else default_arms
+        canon_order = [
+            "walker2d_posonly",
+            "hopper_delayed50",
+            "dmc_cartpole_sparse",
+            "dmc_humanoid_walk",
+            "humanoid",
+            "halfcheetah_latentphys",
+            "mw_drawer_open",
+            "mw_peg_insert",
+        ]
+        ext_priority = [
+            "adroit_hand_door",
+            "ms3_unitree_g1_place_apple",
+            "ms3_stack_cube",
+            "ms3_peg_insert_side",
+            "ms3_unitree_g1_transport_box",
+            "ms3_pick_cube",
+        ]
+
+        for ad_arm in arms:
+            for s in (0, 1, 2):
+                jobs.append((ad_arm, "adroit_hand_door", s, 2_000_000, 250_000, 32, 0.25, args.batch_size, 1))
+
+        for lead_arm in arms:
+            for ext_t in ("ms3_unitree_g1_place_apple", "ms3_stack_cube", "ms3_peg_insert_side", "ms3_unitree_g1_transport_box"):
+                for s in (0, 1, 2):
+                    jobs.append((lead_arm, ext_t, s, 2_000_000, 250_000, 128, 0.125, args.batch_size, 2))
+            for task in canon_order:
+                spec = TASK_SPECS[task]
+                for s in (0, 1, 2):
+                    jobs.append((lead_arm, task, s, int(spec.budget_steps), int(spec.eval_interval), 8, 0.125, args.batch_size, 1))
+
+        for lead_arm in arms:
+            for s in (0, 1, 2):
+                jobs.append((lead_arm, "ms3_pick_cube", s, 2_000_000, 250_000, 128, 0.125, args.batch_size, 2))
+
+        tasks = canon_order + ext_priority
+        seeds = [0, 1, 2]
+        summary_out = root / "results" / "pmcc_v19_apex_summary.json"
     elif args.mode in ("extreme_c14_full", "evolve_c17_bptt", "evolve_c18_clean_fp", "evolve_v4_wave3", "evolve_v5_wave3", "evolve_v6_wave3", "evolve_v7_wave3"):
         if args.mode == "evolve_v7_wave3":
             main_arm = "v7_pmcc_final"
@@ -1312,7 +1358,7 @@ def main() -> None:
         launched_any = True
         while pending and launched_any:
             launched_any = False
-            is_split_mode = args.mode in ("extreme_c14_full", "evolve_c17_bptt", "evolve_c18_clean_fp", "evolve_rep_val_v123", "evolve_v4_wave3", "evolve_v5_wave3", "evolve_v6_wave3", "evolve_v7_wave3", "heldout_2026_hard", "evolve_v12_apex", "evolve_v13_apex", "evolve_v14_apex", "evolve_v15_apex", "evolve_v16_apex", "evolve_v17_apex", "evolve_v18_apex")
+            is_split_mode = args.mode in ("extreme_c14_full", "evolve_c17_bptt", "evolve_c18_clean_fp", "evolve_rep_val_v123", "evolve_v4_wave3", "evolve_v5_wave3", "evolve_v6_wave3", "evolve_v7_wave3", "heldout_2026_hard", "evolve_v12_apex", "evolve_v13_apex", "evolve_v14_apex", "evolve_v15_apex", "evolve_v16_apex", "evolve_v17_apex", "evolve_v18_apex", "evolve_v19_apex")
             if is_split_mode and len(avail_gpus) >= 4:
                 has_pending_canon = any(((j[0], j[1], j[2]) not in ext_running_jobs) and (j[1] in TASK_SPECS or j[1].startswith("dmc_")) for j in pending)
                 has_active_canon = any((x[2][1] in TASK_SPECS or x[2][1].startswith("dmc_")) for g in avail_gpus for x in active_By_gpu[g]) or bool(

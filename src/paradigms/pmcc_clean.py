@@ -174,6 +174,9 @@ VALID_CLEAN_ARMS = (
     # Wave-6 Unified Retrace-Bellman Value & Zero-Jump Clean Policy (`0` `Var(Z)` penalty on `1`-step Bellman, on-policy multi-step trace + off-policy `1`-step truncation, `0` actor `jump_loss` patchwork):
     "v18_apex",
     "v18_clean_enc",
+    # Wave-6B Unbiased Symmetric Retrace-Bellman (pre-clamped innovation weighted outside by Retrace continuation `c_n`, symmetric `alive==1` disconfirmation, N_envs-invariant 24k on-policy window, entropy-coupled directional variance):
+    "v19_apex",
+    "v19_clean_enc",
 )
 
 
@@ -286,8 +289,15 @@ class PMCCCleanConfig:
         )
 
     @property
-    def _is_v18_family(self) -> bool:
+    def _is_v19_family(self) -> bool:
         return self.arm in (
+            "v19_apex",
+            "v19_clean_enc",
+        )
+
+    @property
+    def _is_v18_family(self) -> bool:
+        return self._is_v19_family or self.arm in (
             "v18_apex",
             "v18_clean_enc",
         )
@@ -389,6 +399,10 @@ class PMCCCleanConfig:
     @property
     def use_retrace_bellman_precision(self) -> bool:
         return self._is_v18_family
+
+    @property
+    def use_unbiased_retrace_bellman(self) -> bool:
+        return self._is_v19_family
 
     @property
     def use_anti_ratchet_precision(self) -> bool:
@@ -589,6 +603,7 @@ class PMCCCleanConfig:
                 "v16_clean_enc",
                 "v17_clean_enc",
                 "v18_clean_enc",
+                "v19_clean_enc",
             )
         if self._is_v_family or self._is_c18_family or self.arm in ("k3_no_sys_id", "f3_no_sys_id", "g3_no_sys_id", "h2_no_sys_id"):
             return False
@@ -1622,6 +1637,7 @@ class CleanMultiHorizonCritic(nn.Module):
         use_anti_ratchet: bool = False,
         cap_sigma_z: bool = False,
         use_retrace_trunc: bool = False,
+        use_unbiased_retrace: bool = False,
         d_pol_ext: Optional[torch.Tensor] = None,
         return_y_best: bool = False,
     ) -> Any:
@@ -1644,6 +1660,32 @@ class CleanMultiHorizonCritic(nn.Module):
         var_acc = 1.0 - (gamma ** (2.0 * steps_m1))
         is_old_vec = is_old_col * (steps_vec > 1.5).to(y_all.dtype)
         off_drift_vec = (is_old_vec + d_pol_ext) if (use_retrace_trunc and d_pol_ext is not None) else is_old_vec
+
+        if use_unbiased_retrace:
+            retrace_c = torch.exp(-0.15 * raw_dev_vec - 0.25 * ex_dev_vec - 1.20 * off_drift_vec * var_acc)
+            sigma_z = (0.25 * s_reg).unsqueeze(-1)
+            sigma_delta = sigma_z * torch.sqrt(torch.clamp(var_acc, min=0.0))
+            z_up = torch.clamp(F.relu(y_all - y_1 - 0.15 * sigma_delta) * inv_s, max=1.25)
+            z_dn = alive_vec * torch.clamp(F.relu(y_1 - y_all - 0.15 * sigma_delta) * inv_s, max=1.25)
+            z_signed = retrace_c * (z_up - z_dn)
+            z_best_up = z_signed.max(dim=-1, keepdim=True).values
+            z_best_dn = z_signed.min(dim=-1, keepdim=True).values
+            pos_lag_sq = (z_best_up - z_signed).pow(2) + (z_signed - z_best_dn).pow(2)
+            y_best = y_1 + s_reg * z_best_up
+
+            off_traj_var = 0.20 * raw_dev_vec + 0.25 * ex_dev_vec + 1.00 * off_drift_vec * var_acc
+            boot_err = gamma2n * alive_vec * sig_boot_sq_vec + 0.18 * var_acc + off_traj_var
+
+            crash_subopt = 2.20 * neg_drop * raw_dev_vec + 2.20 * off_drift_vec * neg_drop * (1.0 + neg_drop)
+            alive_subopt = torch.clamp(1.20 * off_drift_vec * neg_drop, max=3.50)
+            subopt_err = torch.where(alive_vec > 0.5, alive_subopt, crash_subopt)
+            eps_reg = 4.0 / float(max(self.num_bins, 1))
+
+            inv_err = 1.0 / (boot_err + subopt_err + pos_lag_sq + eps_reg)
+            w_out = inv_err / torch.sum(inv_err, dim=-1, keepdim=True)
+            if return_y_best:
+                return w_out, y_best.squeeze(-1)
+            return w_out
 
         if use_retrace_trunc:
             sigma_z = (0.25 * s_reg).unsqueeze(-1)
@@ -2038,7 +2080,15 @@ def train_pmcc_clean(
             if (
                 not cfg._is_v7_family
                 or cfg.arm
-                in ("z7_no_stem_damp", "v14_clean_enc", "v15_clean_enc", "v16_clean_enc", "v17_clean_enc", "v18_clean_enc")
+                in (
+                    "z7_no_stem_damp",
+                    "v14_clean_enc",
+                    "v15_clean_enc",
+                    "v16_clean_enc",
+                    "v17_clean_enc",
+                    "v18_clean_enc",
+                    "v19_clean_enc",
+                )
             )
             else (0.0 if (cfg.arm in ("z8_detach_sys_stem", "v8_pmcc_paramfree") or cfg._is_v9_family) else 0.25)
         ),
@@ -2134,8 +2184,13 @@ def train_pmcc_clean(
     sf_step = torch.zeros((), dtype=torch.float32, device=device)
     sf_wsum = torch.zeros((), dtype=torch.float32, device=device)
 
+    eff_recent_win = (
+        max(188, (cfg.recent_window_per_env * 8 + N_envs - 1) // N_envs)
+        if cfg.use_unbiased_retrace_bellman
+        else cfg.recent_window_per_env
+    )
     buffer = AMHCTrajectoryBuffer(
-        N_envs, (budget_steps // N_envs) + 1024, obs_dim, act_dim, cfg.gamma, 50, cfg.recent_window_per_env, device
+        N_envs, (budget_steps // N_envs) + 1024, obs_dim, act_dim, cfg.gamma, 50, eff_recent_win, device
     )
     gamma_horizon_cap: Optional[int] = (
         int(round(1.0 / max(1.0 - cfg.gamma, 1e-4))) if cfg.use_gamma_horizon_arc else None
@@ -2525,6 +2580,7 @@ def train_pmcc_clean(
                                 use_anti_ratchet=cfg.use_anti_ratchet_precision,
                                 cap_sigma_z=cfg.use_pure_epistemic_boot,
                                 use_retrace_trunc=cfg.use_retrace_bellman_precision,
+                                use_unbiased_retrace=cfg.use_unbiased_retrace_bellman,
                                 d_pol_ext=d_pol_rt,
                                 return_y_best=True,
                             )
@@ -3272,7 +3328,17 @@ def train_pmcc_clean(
             if cfg.use_decoupled_sigma_oac:
                 assert pi_sigma_only is not None
                 ev_ep_sig = critic.evaluate(s_0_ctrl, pi_sigma_only, val_dist, s_base)
-                ep_sigma_term = 0.50 * ((ev_ep_sig["q_max"] - ev_ep_sig["q_min"]) / denom)
+                if cfg.use_unbiased_retrace_bellman:
+                    ep_dir_gain = (ev_ep_sig["q_max"] - ev_ep_sig["q_min"]) - (
+                        ev_act_q["q_max"][B:] - ev_act_q["q_min"][B:]
+                    ).detach()
+                    ep_gate = torch.clamp(
+                        2.0 * torch.clamp(sig_boot_sq.mean().detach() - 0.08, min=0.0) + 12.0 * alpha,
+                        max=0.50,
+                    )
+                    ep_sigma_term = ep_gate * (ep_dir_gain / denom)
+                else:
+                    ep_sigma_term = 0.50 * ((ev_ep_sig["q_max"] - ev_ep_sig["q_min"]) / denom)
             else:
                 ep_sigma_term = torch.zeros_like(adv_term)
             actor_loss = -(adv_term + ep_sigma_term - pess_term - alpha * mean_lp).mean() + jump_loss
