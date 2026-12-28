@@ -171,6 +171,9 @@ VALID_CLEAN_ARMS = (
     # Wave-5F Pure Epistemic Target-State Bootstrap Variance (`0.80 * ens_var + 0.04 * clamp(dist_var, max=2.0)` eliminating bimodal cliff `Var(Z)` contamination) + Gaussian Tail-Excess Rarity-Gated Breakthrough Pull:
     "v17_apex",
     "v17_clean_enc",
+    # Wave-6 Unified Retrace-Bellman Value & Zero-Jump Clean Policy (`0` `Var(Z)` penalty on `1`-step Bellman, on-policy multi-step trace + off-policy `1`-step truncation, `0` actor `jump_loss` patchwork):
+    "v18_apex",
+    "v18_clean_enc",
 )
 
 
@@ -283,6 +286,13 @@ class PMCCCleanConfig:
         )
 
     @property
+    def _is_v18_family(self) -> bool:
+        return self.arm in (
+            "v18_apex",
+            "v18_clean_enc",
+        )
+
+    @property
     def _is_v17_family(self) -> bool:
         return self.arm in (
             "v17_apex",
@@ -298,7 +308,7 @@ class PMCCCleanConfig:
 
     @property
     def _is_v15_family(self) -> bool:
-        return self._is_v16_family or self.arm in (
+        return self._is_v18_family or self._is_v16_family or self.arm in (
             "v15_apex",
             "v15_clean_enc",
         )
@@ -375,6 +385,10 @@ class PMCCCleanConfig:
     @property
     def use_pure_epistemic_boot(self) -> bool:
         return self._is_v17_family
+
+    @property
+    def use_retrace_bellman_precision(self) -> bool:
+        return self._is_v18_family
 
     @property
     def use_anti_ratchet_precision(self) -> bool:
@@ -568,7 +582,14 @@ class PMCCCleanConfig:
     @property
     def use_sys_id(self) -> bool:
         if self._is_v7_family:
-            return self.arm not in ("z1_no_sys_id", "v14_clean_enc", "v15_clean_enc", "v16_clean_enc", "v17_clean_enc")
+            return self.arm not in (
+                "z1_no_sys_id",
+                "v14_clean_enc",
+                "v15_clean_enc",
+                "v16_clean_enc",
+                "v17_clean_enc",
+                "v18_clean_enc",
+            )
         if self._is_v_family or self._is_c18_family or self.arm in ("k3_no_sys_id", "f3_no_sys_id", "g3_no_sys_id", "h2_no_sys_id"):
             return False
         return self._is_c14_family or self._is_c13_family or self.arm in (
@@ -1600,6 +1621,8 @@ class CleanMultiHorizonCritic(nn.Module):
         use_dev_credit_hygiene: bool = False,
         use_anti_ratchet: bool = False,
         cap_sigma_z: bool = False,
+        use_retrace_trunc: bool = False,
+        d_pol_ext: Optional[torch.Tensor] = None,
         return_y_best: bool = False,
     ) -> Any:
         """
@@ -1620,13 +1643,19 @@ class CleanMultiHorizonCritic(nn.Module):
         gamma2n = gamma ** (2.0 * steps_vec)
         var_acc = 1.0 - (gamma ** (2.0 * steps_m1))
         is_old_vec = is_old_col * (steps_vec > 1.5).to(y_all.dtype)
+        off_drift_vec = (is_old_vec + d_pol_ext) if (use_retrace_trunc and d_pol_ext is not None) else is_old_vec
 
-        raw_sig_z = torch.sqrt(raw_var_z + (0.04 * s_reg).pow(2))
-        sigma_z = (torch.minimum(raw_sig_z, s_reg) if cap_sigma_z else raw_sig_z).unsqueeze(-1)
+        if use_retrace_trunc:
+            sigma_z = (0.25 * s_reg).unsqueeze(-1)
+        else:
+            raw_sig_z = torch.sqrt(raw_var_z + (0.04 * s_reg).pow(2))
+            sigma_z = (torch.minimum(raw_sig_z, s_reg) if cap_sigma_z else raw_sig_z).unsqueeze(-1)
         sigma_delta = sigma_z * torch.sqrt(torch.clamp(var_acc, min=0.0))
         z_pos = (y_all - y_1) / (sigma_delta + 0.04 * s_reg + 1e-6)
 
-        if use_dev_credit_hygiene:
+        if use_retrace_trunc:
+            trust_vec = torch.exp(-0.20 * ex_dev_vec - 0.08 * raw_dev_vec - 0.35 * off_drift_vec * var_acc)
+        elif use_dev_credit_hygiene:
             trust_vec = torch.exp(-0.20 * ex_dev_vec - 0.08 * raw_dev_vec - 0.25 * is_old_vec * var_acc)
         else:
             trust_vec = torch.exp(-0.20 * ex_dev_vec - 0.15 * is_old_vec * var_acc)
@@ -1637,17 +1666,20 @@ class CleanMultiHorizonCritic(nn.Module):
         pos_lag_sq = torch.clamp(((y_best - trusted_y) * inv_s).pow(2), max=lag_cap)
 
         nonbreak_gate = 0.20 + 0.80 * torch.sigmoid(2.0 * (1.0 - z_pos))
-        if use_dev_credit_hygiene:
+        if use_retrace_trunc:
+            off_traj_var = nonbreak_gate * (0.16 * raw_dev_vec + 0.65 * off_drift_vec * var_acc)
+        elif use_dev_credit_hygiene:
             off_traj_var = nonbreak_gate * (0.16 * raw_dev_vec + 0.30 * is_old_vec * var_acc)
         else:
             off_traj_var = nonbreak_gate * (0.06 * raw_dev_vec + 0.16 * is_old_vec * var_acc)
         boot_err = gamma2n * alive_vec * sig_boot_sq_vec + 0.18 * var_acc + off_traj_var
 
-        old_crash_err = 2.20 * is_old_vec * neg_drop * (1.0 + neg_drop)
+        old_crash_err = 2.20 * off_drift_vec * neg_drop * (1.0 + neg_drop)
         if use_anti_ratchet:
             crash_subopt = 2.20 * neg_drop * raw_dev_vec + old_crash_err
+            old_alive_drop = (0.80 * off_drift_vec * neg_drop) if use_retrace_trunc else 0.0
             alive_subopt = torch.clamp(
-                2.20 * neg_drop * (0.15 + 0.45 * raw_dev_vec + 0.35 * ex_dev_vec), max=3.50
+                2.20 * neg_drop * (0.15 + 0.45 * raw_dev_vec + 0.35 * ex_dev_vec) + old_alive_drop, max=3.50
             )
             eps_reg = 4.0 / float(max(self.num_bins, 1))
         else:
@@ -2005,7 +2037,8 @@ def train_pmcc_clean(
             1.0
             if (
                 not cfg._is_v7_family
-                or cfg.arm in ("z7_no_stem_damp", "v14_clean_enc", "v15_clean_enc", "v16_clean_enc", "v17_clean_enc")
+                or cfg.arm
+                in ("z7_no_stem_damp", "v14_clean_enc", "v15_clean_enc", "v16_clean_enc", "v17_clean_enc", "v18_clean_enc")
             )
             else (0.0 if (cfg.arm in ("z8_detach_sys_stem", "v8_pmcc_paramfree") or cfg._is_v9_family) else 0.25)
         ),
@@ -2404,7 +2437,10 @@ def train_pmcc_clean(
                     ex_dev_vec = torch.sqrt(steps_m1) * F.relu(mean_step_dev - 1.15 * dev_step_ema)
                     if cfg._is_v7_family:
                         if cfg.use_opt_horizon_averaging:
-                            if cfg.use_pure_epistemic_boot:
+                            if cfg.use_retrace_bellman_precision:
+                                # Pure twin-critic mean disagreement + modest 0.08 on-policy GAE prior (`0` bimodal Var(Z)!)
+                                sig_boot_sq_vec = torch.clamp(0.80 * boot_ens_var_vec + 0.08, 0.08, 1.20)
+                            elif cfg.use_pure_epistemic_boot:
                                 sig_boot_sq_vec = torch.clamp(
                                     0.80 * boot_ens_var_vec + 0.04 * torch.clamp(boot_dist_var_vec, max=2.0),
                                     0.01,
@@ -2449,6 +2485,31 @@ def train_pmcc_clean(
                             w_d = torch.zeros_like(y_all)
                             w_d[:, 0] = 1.0
                         elif cfg.use_opt_horizon_averaging:
+                            d_pol_rt: Optional[torch.Tensor] = None
+                            if cfg.use_retrace_bellman_precision:
+                                det_3_rt = ab_det[: 3 * B]
+                                a_st_3_rt = torch.cat([batch["a_c1"], batch["a_clow"], batch["a_chigh"]], dim=0)
+                                e_now_3_rt = (a_st_3_rt - det_3_rt).pow(2).mean(dim=-1)
+                                e_old_3_rt = torch.cat([batch["e_c1"], batch["e_clow"], batch["e_chigh"]], dim=0)
+                                d_s1_rt, d_sl_rt, d_sh_rt = (
+                                    2.0 * F.relu(torch.sqrt(e_now_3_rt + 1e-6) - torch.sqrt(e_old_3_rt + 1e-6) - 0.03)
+                                ).chunk(3, dim=0)
+                                w1_rt = batch["v_c1"]
+                                wl_rt = batch["v_clow"] * (steps_vec[:, 2] > (steps_vec[:, 1] + 0.5)).float()
+                                wh_rt = batch["v_chigh"] * (steps_vec[:, 3] > (steps_vec[:, 2] + 0.5)).float()
+                                d_pol_rt = torch.stack(
+                                    [
+                                        torch.zeros_like(d_s1_rt),
+                                        (steps_vec[:, 1] > 1.5).float() * w1_rt * d_s1_rt,
+                                        (steps_vec[:, 2] > 1.5).float()
+                                        * (w1_rt * d_s1_rt + wl_rt * d_sl_rt)
+                                        / (w1_rt + wl_rt + 1e-6),
+                                        (steps_vec[:, 3] > 1.5).float()
+                                        * (w1_rt * d_s1_rt + wl_rt * d_sl_rt + wh_rt * d_sh_rt)
+                                        / (w1_rt + wl_rt + wh_rt + 1e-6),
+                                    ],
+                                    dim=1,
+                                )
                             w_d, y_traj_best_opt = critic.scalefree_principled_weights(
                                 sig_boot_sq_vec,
                                 raw_var_z_0,
@@ -2463,6 +2524,8 @@ def train_pmcc_clean(
                                 use_dev_credit_hygiene=cfg.use_dev_credit_hygiene,
                                 use_anti_ratchet=cfg.use_anti_ratchet_precision,
                                 cap_sigma_z=cfg.use_pure_epistemic_boot,
+                                use_retrace_trunc=cfg.use_retrace_bellman_precision,
+                                d_pol_ext=d_pol_rt,
                                 return_y_best=True,
                             )
                         else:
