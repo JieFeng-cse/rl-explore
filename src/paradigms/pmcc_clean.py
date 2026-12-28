@@ -159,6 +159,9 @@ VALID_CLEAN_ARMS = (
     "v13_traj_clean",
     "v13_apex",
     "v13_utd025_norm",
+    # Wave-5C Undiluted Multi-Horizon Trajectory Peak (`y_traj_best`) + Decoupled Variance-Only OAC + Action-Deviation Credit Hygiene:
+    "v14_apex",
+    "v14_clean_enc",
 )
 
 
@@ -271,8 +274,15 @@ class PMCCCleanConfig:
         )
 
     @property
-    def _is_v13_family(self) -> bool:
+    def _is_v14_family(self) -> bool:
         return self.arm in (
+            "v14_apex",
+            "v14_clean_enc",
+        )
+
+    @property
+    def _is_v13_family(self) -> bool:
+        return self._is_v14_family or self.arm in (
             "v13_traj_clean",
             "v13_apex",
             "v13_utd025_norm",
@@ -314,7 +324,23 @@ class PMCCCleanConfig:
 
     @property
     def use_detached_traj_jump(self) -> bool:
-        return self._is_v13_family
+        return self.arm in (
+            "v13_traj_clean",
+            "v13_apex",
+            "v13_utd025_norm",
+        )
+
+    @property
+    def use_undiluted_traj_jump(self) -> bool:
+        return self._is_v14_family
+
+    @property
+    def use_decoupled_sigma_oac(self) -> bool:
+        return self._is_v14_family
+
+    @property
+    def use_dev_credit_hygiene(self) -> bool:
+        return self._is_v14_family
 
     @property
     def use_oac_return_units(self) -> bool:
@@ -496,7 +522,7 @@ class PMCCCleanConfig:
     @property
     def use_sys_id(self) -> bool:
         if self._is_v7_family:
-            return self.arm != "z1_no_sys_id"
+            return self.arm not in ("z1_no_sys_id", "v14_clean_enc")
         if self._is_v_family or self._is_c18_family or self.arm in ("k3_no_sys_id", "f3_no_sys_id", "g3_no_sys_id", "h2_no_sys_id"):
             return False
         return self._is_c14_family or self._is_c13_family or self.arm in (
@@ -1520,9 +1546,11 @@ class CleanMultiHorizonCritic(nn.Module):
         steps_vec: torch.Tensor,
         gamma: float,
         s_reg: torch.Tensor,
-    ) -> torch.Tensor:
+        use_dev_credit_hygiene: bool = False,
+        return_y_best: bool = False,
+    ) -> Any:
         """
-        Bayes-Optimal Target-Epistemic Multi-Horizon Precision (`m1_opt_averaging` / `v9_pmcc_principled`):
+        Bayes-Optimal Target-Epistemic Multi-Horizon Precision (`m1_opt_averaging` / `v9_pmcc_principled` / `v14_apex`):
           - `sig_boot_sq_vec` (`[B, 4]`): evaluated at the actual bootstrap target states `s_{t+h}` rather than
             bimodal source `(s_t, a_t)`, preventing sharp bimodal bottleneck transitions (`AdroitHandDoor`, `StackCube`)
             from falsely penalizing `1`-step Bellman `Y_1`.
@@ -1544,14 +1572,20 @@ class CleanMultiHorizonCritic(nn.Module):
         sigma_delta = sigma_z * torch.sqrt(torch.clamp(var_acc, min=0.0))
         z_pos = (y_all - y_1) / (sigma_delta + 0.04 * s_reg + 1e-6)
 
-        trust_vec = torch.exp(-0.20 * ex_dev_vec - 0.15 * is_old_vec * var_acc)
+        if use_dev_credit_hygiene:
+            trust_vec = torch.exp(-0.20 * ex_dev_vec - 0.08 * raw_dev_vec - 0.20 * is_old_vec * var_acc)
+        else:
+            trust_vec = torch.exp(-0.20 * ex_dev_vec - 0.15 * is_old_vec * var_acc)
         trusted_gain = trust_vec * F.relu(y_all - y_1 - 0.15 * sigma_delta)
         trusted_y = y_1 + trusted_gain
         y_best = trusted_y.max(dim=-1, keepdim=True).values
         pos_lag_sq = torch.clamp(((y_best - trusted_y) * inv_s).pow(2), max=1e4)
 
         nonbreak_gate = 0.20 + 0.80 * torch.sigmoid(2.0 * (1.0 - z_pos))
-        off_traj_var = nonbreak_gate * (0.06 * raw_dev_vec + 0.16 * is_old_vec * var_acc)
+        if use_dev_credit_hygiene:
+            off_traj_var = nonbreak_gate * (0.14 * raw_dev_vec + 0.25 * is_old_vec * var_acc)
+        else:
+            off_traj_var = nonbreak_gate * (0.06 * raw_dev_vec + 0.16 * is_old_vec * var_acc)
         boot_err = gamma2n * alive_vec * sig_boot_sq_vec + 0.18 * var_acc + off_traj_var
 
         old_crash_err = 2.20 * is_old_vec * neg_drop * (1.0 + neg_drop)
@@ -1563,7 +1597,10 @@ class CleanMultiHorizonCritic(nn.Module):
 
         eps_reg = 1.0 / float(max(self.num_bins, 1))
         inv_err = 1.0 / (boot_err + subopt_err + pos_lag_sq + eps_reg)
-        return inv_err / torch.sum(inv_err, dim=-1, keepdim=True)
+        w_out = inv_err / torch.sum(inv_err, dim=-1, keepdim=True)
+        if return_y_best:
+            return w_out, y_best.squeeze(-1)
+        return w_out
 
 
 # =============================================================================
@@ -1904,7 +1941,7 @@ def train_pmcc_clean(
         num_bins=cfg.num_bins,
         sys_stem_grad_scale=(
             1.0
-            if (not cfg._is_v7_family or cfg.arm == "z7_no_stem_damp")
+            if (not cfg._is_v7_family or cfg.arm in ("z7_no_stem_damp", "v14_clean_enc"))
             else (0.0 if (cfg.arm in ("z8_detach_sys_stem", "v8_pmcc_paramfree") or cfg._is_v9_family) else 0.25)
         ),
     ).to(device)
@@ -2217,6 +2254,7 @@ def train_pmcc_clean(
                 z_fut_targ, _, _ = enc_targ.encode_z_from_u_and_hist(u_fut, h_hist_seq_targ[:, 1:])
 
                 s_boot_1 = enc_targ.build_ctrl_state(u_fut[:, 0], z_fut_targ[:, 0])
+                y_traj_best_opt: Optional[torch.Tensor] = None
                 if cfg.use_scalefree_horizon:
                     h_end, steps_vec = batch["h_end"], batch["steps_vec"]
                     age_norm = batch["age_env_steps"] / 30_000.0
@@ -2288,6 +2326,7 @@ def train_pmcc_clean(
                 raw_var_z_0 = ev_q0["raw_var_z"].detach()
                 sigma_loc = torch.sqrt(raw_var_z_0 + mad_2std_ema.pow(2))
 
+                y_traj_best_opt: Optional[torch.Tensor] = None
                 if cfg.use_scalefree_horizon:
                     steps_m1 = torch.clamp(steps_vec - 1.0, min=0.0)
                     step_d_mid = (raw_dev_vec[:, 1] / torch.clamp(steps_m1[:, 1], min=1.0)).mean()
@@ -2334,7 +2373,7 @@ def train_pmcc_clean(
                             w_d = torch.zeros_like(y_all)
                             w_d[:, 0] = 1.0
                         elif cfg.use_opt_horizon_averaging:
-                            w_d = critic.scalefree_principled_weights(
+                            w_d, y_traj_best_opt = critic.scalefree_principled_weights(
                                 sig_boot_sq_vec,
                                 raw_var_z_0,
                                 y_all,
@@ -2345,6 +2384,8 @@ def train_pmcc_clean(
                                 steps_vec,
                                 cfg.gamma,
                                 s_base,
+                                use_dev_credit_hygiene=cfg.use_dev_credit_hygiene,
+                                return_y_best=True,
                             )
                         else:
                             is_old_c = (
@@ -2590,6 +2631,7 @@ def train_pmcc_clean(
 
                 p_ctrl_mix = torch.sum(w_d.unsqueeze(-1) * p_tgt_spec, dim=1)
                 y_mix = torch.sum(w_d * y_all, dim=-1)
+                y_traj_best = y_traj_best_opt if (y_traj_best_opt is not None) else y_mix
                 w_mean = w_d.mean(dim=0)
                 w_log_vec = (
                     torch.cat([w_mean, torch.zeros((4 - w_mean.shape[0],), dtype=w_mean.dtype, device=w_mean.device)], dim=0)
@@ -2797,6 +2839,7 @@ def train_pmcc_clean(
             for p in frozen_for_actor:
                 p.requires_grad_(False)
 
+            pi_sigma_only: Optional[torch.Tensor] = None
             if cfg.use_mpo_variational_actor:
                 mu_cur_mpo, lstd = actor(s_0_ctrl)
                 pi_det = torch.tanh(mu_cur_mpo)
@@ -2807,6 +2850,17 @@ def train_pmcc_clean(
                 lp_u1 = -0.5 * (eps_mpo_1.pow(2) + 2.0 * lstd + math.log(2.0 * math.pi))
                 ldj_1 = 2.0 * (math.log(2.0) - u_mpo_1 - F.softplus(-2.0 * u_mpo_1))
                 mean_lp = (lp_u1 - ldj_1).mean(dim=-1)
+            elif cfg.use_decoupled_sigma_oac:
+                mu_cur_mpo, lstd = actor(s_0_ctrl)
+                pi_det = torch.tanh(mu_cur_mpo)
+                std_cur_mpo = lstd.exp()
+                eps_mpo_1 = torch.randn_like(mu_cur_mpo)
+                u_mpo_1 = mu_cur_mpo + eps_mpo_1 * std_cur_mpo
+                pi_stoch = torch.tanh(u_mpo_1)
+                lp_u1 = -0.5 * (eps_mpo_1.pow(2) + 2.0 * lstd + math.log(2.0 * math.pi))
+                ldj_1 = 2.0 * (math.log(2.0) - u_mpo_1 - F.softplus(-2.0 * u_mpo_1))
+                mean_lp = (lp_u1 - ldj_1).mean(dim=-1)
+                pi_sigma_only = torch.tanh(mu_cur_mpo.detach() + eps_mpo_1 * std_cur_mpo)
             else:
                 mu_cur_mpo = None
                 u_mpo_1 = None
@@ -3004,6 +3058,18 @@ def train_pmcc_clean(
                     a_0, mu_cur_j, torch.clamp(lstd_cur_j.detach(), min=-1.0)
                 )
                 jump_loss = -(jump_coeff * w_adv * logp_buf).mean()
+            elif cfg.use_undiluted_traj_jump:
+                assert mu_cur_mpo is not None
+                with torch.no_grad():
+                    ev_det = critic_targ.evaluate(s_0_ctrl, pi_det.detach(), val_dist, s_base)
+                    q_thresh_det = ev_det["q_max"] + 2.0 * torch.sqrt(ev_det["raw_var_z"] + 1e-6)
+                    jump_coeff = torch.clamp(alpha, min=0.05)
+                    w_adv = F.relu((y_traj_best - q_thresh_det) / (denom + 1e-6))
+                    jump_frac = (w_adv > 0.0).float().mean()
+                logp_buf, _ = tanh_gaussian_logp_and_mahal(
+                    a_0, mu_cur_mpo, torch.clamp(lstd.detach(), min=-1.0)
+                )
+                jump_loss = -(jump_coeff * w_adv * logp_buf).mean()
             else:
                 jump_loss = torch.zeros((), dtype=torch.float32, device=device)
                 jump_frac = torch.zeros((), dtype=torch.float32, device=device)
@@ -3013,7 +3079,13 @@ def train_pmcc_clean(
                 if cfg.use_regularized_scale
                 else (j_combined / (denom + 1e-6))
             )
-            actor_loss = -(adv_term - pess_term - alpha * mean_lp).mean() + jump_loss
+            if cfg.use_decoupled_sigma_oac:
+                assert pi_sigma_only is not None
+                ev_ep_sig = critic.evaluate(s_0_ctrl, pi_sigma_only, val_dist, s_base)
+                ep_sigma_term = 0.50 * ((ev_ep_sig["q_max"] - ev_ep_sig["q_min"]) / denom)
+            else:
+                ep_sigma_term = torch.zeros_like(adv_term)
+            actor_loss = -(adv_term + ep_sigma_term - pess_term - alpha * mean_lp).mean() + jump_loss
             actor_opt.zero_grad(set_to_none=False)
             actor_loss.backward()
             if iter_i == cfg.iters_per_update - 1:
