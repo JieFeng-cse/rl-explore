@@ -168,6 +168,9 @@ VALID_CLEAN_ARMS = (
     # Wave-5E Realized-Breakthrough Conditional Trajectory Extraction (`y_real_best` without `raw_dev` exploration punishment + `/ max(n_jump, 16)` rarity normalization):
     "v16_apex",
     "v16_clean_enc",
+    # Wave-5F Pure Epistemic Target-State Bootstrap Variance (`0.80 * ens_var + 0.04 * clamp(dist_var, max=2.0)` eliminating bimodal cliff `Var(Z)` contamination) + Gaussian Tail-Excess Rarity-Gated Breakthrough Pull:
+    "v17_apex",
+    "v17_clean_enc",
 )
 
 
@@ -280,8 +283,15 @@ class PMCCCleanConfig:
         )
 
     @property
-    def _is_v16_family(self) -> bool:
+    def _is_v17_family(self) -> bool:
         return self.arm in (
+            "v17_apex",
+            "v17_clean_enc",
+        )
+
+    @property
+    def _is_v16_family(self) -> bool:
+        return self._is_v17_family or self.arm in (
             "v16_apex",
             "v16_clean_enc",
         )
@@ -361,6 +371,10 @@ class PMCCCleanConfig:
     @property
     def use_realized_cond_jump(self) -> bool:
         return self._is_v16_family
+
+    @property
+    def use_pure_epistemic_boot(self) -> bool:
+        return self._is_v17_family
 
     @property
     def use_anti_ratchet_precision(self) -> bool:
@@ -554,7 +568,7 @@ class PMCCCleanConfig:
     @property
     def use_sys_id(self) -> bool:
         if self._is_v7_family:
-            return self.arm not in ("z1_no_sys_id", "v14_clean_enc", "v15_clean_enc", "v16_clean_enc")
+            return self.arm not in ("z1_no_sys_id", "v14_clean_enc", "v15_clean_enc", "v16_clean_enc", "v17_clean_enc")
         if self._is_v_family or self._is_c18_family or self.arm in ("k3_no_sys_id", "f3_no_sys_id", "g3_no_sys_id", "h2_no_sys_id"):
             return False
         return self._is_c14_family or self._is_c13_family or self.arm in (
@@ -1285,7 +1299,8 @@ class CleanMultiHorizonCritic(nn.Module):
         gamma2n = gamma ** (2.0 * steps_vec)
         var_acc = 1.0 - (gamma ** (2.0 * steps_m1))
 
-        sigma_z = torch.sqrt(raw_var_z + (0.04 * s_reg).pow(2)).unsqueeze(-1)
+        raw_sig_z = torch.sqrt(raw_var_z + (0.04 * s_reg).pow(2))
+        sigma_z = (torch.minimum(raw_sig_z, s_reg) if cap_sigma_z else raw_sig_z).unsqueeze(-1)
         sigma_delta = sigma_z * torch.sqrt(torch.clamp(var_acc, min=0.0))
         z_pos = (y_all - y_1) / (sigma_delta + 0.04 * s_reg + 1e-6)
 
@@ -1333,7 +1348,8 @@ class CleanMultiHorizonCritic(nn.Module):
         gamma2n = gamma ** (2.0 * steps_vec)
         var_acc = 1.0 - (gamma ** (2.0 * steps_m1))
 
-        sigma_z = torch.sqrt(raw_var_z + (0.04 * s_reg).pow(2)).unsqueeze(-1)
+        raw_sig_z = torch.sqrt(raw_var_z + (0.04 * s_reg).pow(2))
+        sigma_z = (torch.minimum(raw_sig_z, s_reg) if cap_sigma_z else raw_sig_z).unsqueeze(-1)
         sigma_delta = sigma_z * torch.sqrt(torch.clamp(var_acc, min=0.0))
         z_pos = (y_all - y_1) / (sigma_delta + 0.04 * s_reg + 1e-6)
 
@@ -1425,7 +1441,8 @@ class CleanMultiHorizonCritic(nn.Module):
         var_acc = 1.0 - (gamma ** (2.0 * steps_m1))
         is_old_vec = is_old_col * (steps_vec > 1.5).to(y_all.dtype)
 
-        sigma_z = torch.sqrt(raw_var_z + (0.04 * s_reg).pow(2)).unsqueeze(-1)
+        raw_sig_z = torch.sqrt(raw_var_z + (0.04 * s_reg).pow(2))
+        sigma_z = (torch.minimum(raw_sig_z, s_reg) if cap_sigma_z else raw_sig_z).unsqueeze(-1)
         sigma_delta = sigma_z * torch.sqrt(torch.clamp(var_acc, min=0.0))
         z_pos = (y_all - y_1) / (sigma_delta + 0.04 * s_reg + 1e-6)
 
@@ -1484,7 +1501,8 @@ class CleanMultiHorizonCritic(nn.Module):
         var_acc = 1.0 - (gamma ** (2.0 * steps_m1))
         is_old_vec = is_old_col * (steps_vec > 1.5).to(y_all.dtype)
 
-        sigma_z = torch.sqrt(raw_var_z + (0.04 * s_reg).pow(2)).unsqueeze(-1)
+        raw_sig_z = torch.sqrt(raw_var_z + (0.04 * s_reg).pow(2))
+        sigma_z = (torch.minimum(raw_sig_z, s_reg) if cap_sigma_z else raw_sig_z).unsqueeze(-1)
         sigma_delta = sigma_z * torch.sqrt(torch.clamp(var_acc, min=0.0))
         z_pos = (y_all - y_1) / (sigma_delta + 0.04 * s_reg + 1e-6)
 
@@ -1541,7 +1559,8 @@ class CleanMultiHorizonCritic(nn.Module):
         var_acc = 1.0 - (gamma ** (2.0 * steps_m1))
         is_old_vec = is_old_col * (steps_vec > 1.5).to(y_all.dtype)
 
-        sigma_z = torch.sqrt(raw_var_z + (0.04 * s_reg).pow(2)).unsqueeze(-1)
+        raw_sig_z = torch.sqrt(raw_var_z + (0.04 * s_reg).pow(2))
+        sigma_z = (torch.minimum(raw_sig_z, s_reg) if cap_sigma_z else raw_sig_z).unsqueeze(-1)
         sigma_delta = sigma_z * torch.sqrt(torch.clamp(var_acc, min=0.0))
         z_pos = (y_all - y_1) / (sigma_delta + 0.04 * s_reg + 1e-6)
 
@@ -1580,6 +1599,7 @@ class CleanMultiHorizonCritic(nn.Module):
         s_reg: torch.Tensor,
         use_dev_credit_hygiene: bool = False,
         use_anti_ratchet: bool = False,
+        cap_sigma_z: bool = False,
         return_y_best: bool = False,
     ) -> Any:
         """
@@ -1601,7 +1621,8 @@ class CleanMultiHorizonCritic(nn.Module):
         var_acc = 1.0 - (gamma ** (2.0 * steps_m1))
         is_old_vec = is_old_col * (steps_vec > 1.5).to(y_all.dtype)
 
-        sigma_z = torch.sqrt(raw_var_z + (0.04 * s_reg).pow(2)).unsqueeze(-1)
+        raw_sig_z = torch.sqrt(raw_var_z + (0.04 * s_reg).pow(2))
+        sigma_z = (torch.minimum(raw_sig_z, s_reg) if cap_sigma_z else raw_sig_z).unsqueeze(-1)
         sigma_delta = sigma_z * torch.sqrt(torch.clamp(var_acc, min=0.0))
         z_pos = (y_all - y_1) / (sigma_delta + 0.04 * s_reg + 1e-6)
 
@@ -1982,7 +2003,10 @@ def train_pmcc_clean(
         num_bins=cfg.num_bins,
         sys_stem_grad_scale=(
             1.0
-            if (not cfg._is_v7_family or cfg.arm in ("z7_no_stem_damp", "v14_clean_enc", "v15_clean_enc", "v16_clean_enc"))
+            if (
+                not cfg._is_v7_family
+                or cfg.arm in ("z7_no_stem_damp", "v14_clean_enc", "v15_clean_enc", "v16_clean_enc", "v17_clean_enc")
+            )
             else (0.0 if (cfg.arm in ("z8_detach_sys_stem", "v8_pmcc_paramfree") or cfg._is_v9_family) else 0.25)
         ),
     ).to(device)
@@ -2313,6 +2337,10 @@ def train_pmcc_clean(
                         boot_ep_sq_vec = torch.stack([bep1, bepl, beph, bepe], dim=1)
                         tbv1, tbvl, tbvh, tbve = ev_boot["target_boot_var"].chunk(4, dim=0)
                         target_boot_var_vec = torch.stack([tbv1, tbvl, tbvh, tbve], dim=1)
+                        bev1, bevl, bevh, beve = ev_boot["ens_var"].chunk(4, dim=0)
+                        boot_ens_var_vec = torch.stack([bev1, bevl, bevh, beve], dim=1)
+                        bdv1, bdvl, bdvh, bdve = ev_boot["dist_var"].chunk(4, dim=0)
+                        boot_dist_var_vec = torch.stack([bdv1, bdvl, bdvh, bdve], dim=1)
                         y_1 = batch["r_1"] + batch["disc_1"] * v_1
                         y_low = h_low["r"] + h_low["disc"] * v_low
                         y_high = h_high["r"] + h_high["disc"] * v_high
@@ -2376,7 +2404,14 @@ def train_pmcc_clean(
                     ex_dev_vec = torch.sqrt(steps_m1) * F.relu(mean_step_dev - 1.15 * dev_step_ema)
                     if cfg._is_v7_family:
                         if cfg.use_opt_horizon_averaging:
-                            sig_boot_sq_vec = target_boot_var_vec / (target_boot_var_vec + mad_2std_ema.pow(2) + 1e-6)
+                            if cfg.use_pure_epistemic_boot:
+                                sig_boot_sq_vec = torch.clamp(
+                                    0.80 * boot_ens_var_vec + 0.04 * torch.clamp(boot_dist_var_vec, max=2.0),
+                                    0.01,
+                                    1.20,
+                                )
+                            else:
+                                sig_boot_sq_vec = target_boot_var_vec / (target_boot_var_vec + mad_2std_ema.pow(2) + 1e-6)
                             sig_boot_sq = sig_boot_sq_vec[:, 0]
                         elif cfg.arm in ("z9_paramfree_boot_var", "v8_pmcc_paramfree") or cfg._is_v9_family:
                             sig_boot_sq = raw_var_z_0 / (sigma_loc.pow(2) + 1e-6)
@@ -2427,6 +2462,7 @@ def train_pmcc_clean(
                                 s_base,
                                 use_dev_credit_hygiene=cfg.use_dev_credit_hygiene,
                                 use_anti_ratchet=cfg.use_anti_ratchet_precision,
+                                cap_sigma_z=cfg.use_pure_epistemic_boot,
                                 return_y_best=True,
                             )
                         else:
@@ -2676,7 +2712,10 @@ def train_pmcc_clean(
                 y_traj_best = y_traj_best_opt if (y_traj_best_opt is not None) else y_mix
                 if cfg.use_realized_cond_jump and cfg.use_scalefree_horizon:
                     var_acc_r = 1.0 - (cfg.gamma ** (2.0 * torch.clamp(steps_vec - 1.0, min=0.0)))
-                    sig_z_r = torch.sqrt(raw_var_z_0 + (0.04 * s_base).pow(2)).unsqueeze(-1)
+                    raw_sig_zr = torch.sqrt(raw_var_z_0 + (0.04 * s_base).pow(2))
+                    sig_z_r = (
+                        torch.minimum(raw_sig_zr, s_base) if cfg.use_pure_epistemic_boot else raw_sig_zr
+                    ).unsqueeze(-1)
                     sig_del_r = sig_z_r * torch.sqrt(torch.clamp(var_acc_r, min=0.0))
                     y_real_best = (y_all[:, 0:1] + F.relu(y_all - y_all[:, 0:1] - 0.25 * sig_del_r)).max(dim=-1).values
                 else:
@@ -3144,11 +3183,20 @@ def train_pmcc_clean(
                     w_adv = z_adv / (1.0 + 0.25 * z_adv)
                     is_jump = (w_adv > 0.0).float()
                     jump_frac = is_jump.mean()
-                    n_jump_eff = torch.clamp(is_jump.sum(), min=16.0)
+                    n_cond = torch.clamp(is_jump.sum(), min=16.0)
+                    if cfg.use_pure_epistemic_boot:
+                        rarity_gate = torch.clamp(
+                            (F.relu(ret_scale_ema - 2.0 * mad_2std_ema) + 1.0) / (ret_scale_ema + 1.0),
+                            0.0,
+                            1.0,
+                        )
+                        inv_n_eff = rarity_gate / n_cond + (1.0 - rarity_gate) / float(B)
+                    else:
+                        inv_n_eff = 1.0 / n_cond
                 logp_buf, _ = tanh_gaussian_logp_and_mahal(
                     a_0, mu_cur_mpo, torch.clamp(lstd.detach(), min=-1.0)
                 )
-                jump_loss = -(jump_coeff * (w_adv * logp_buf).sum() / n_jump_eff)
+                jump_loss = -(jump_coeff * (w_adv * logp_buf).sum() * inv_n_eff)
             else:
                 jump_loss = torch.zeros((), dtype=torch.float32, device=device)
                 jump_frac = torch.zeros((), dtype=torch.float32, device=device)
