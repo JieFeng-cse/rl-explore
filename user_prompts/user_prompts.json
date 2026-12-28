@@ -1786,5 +1786,23 @@
     "step_index": 6742,
     "created_at": "2026-12-28T21:46:18Z",
     "prompt": "so that is why we were trying to add the ppo style, but it failed too?"
+  },
+  {
+    "prompt_number": 299,
+    "step_index": 6748,
+    "created_at": "2026-12-28T21:49:34Z",
+    "prompt": "but v18 still fail in the 2-stage task, and it is just 2 stage, real world tasks have much more"
+  },
+  {
+    "prompt_number": 300,
+    "step_index": 6750,
+    "created_at": "2026-12-28T21:54:50Z",
+    "prompt": "it means our normalization is not doing the good job? it should not wipe out stage 1's good gradient, is that the root cause? it can be stage by stage, that is totally fine, people learn to grow stage by stage too, the curiosity can tie with learning progress, when the stage is learned, it should have signs in grad norm etc right?"
+  },
+  {
+    "prompt_number": 301,
+    "step_index": 6754,
+    "created_at": "2026-12-28T21:59:03Z",
+    "prompt": "yes, it sounds reasonable"
   }
 ]

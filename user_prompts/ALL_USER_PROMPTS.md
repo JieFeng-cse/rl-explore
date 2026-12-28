@@ -1,7 +1,7 @@
 # All User Prompts — RL Exploration & PMCC Evolution
 
 - **Conversation ID:** `f5dfc86f-78b7-41e9-8f9b-77d419602335`
-- **Total Explicit User Prompts:** `298`
+- **Total Explicit User Prompts:** `301`
 
 ---
 
@@ -1201,3 +1201,15 @@ we are mainly fighting with the exploitation and exploration issue
 ### Prompt #298 (`2026-12-28T21:46:18Z`, step `6742`)
 
 so that is why we were trying to add the ppo style, but it failed too?
+
+### Prompt #299 (`2026-12-28T21:49:34Z`, step `6748`)
+
+but v18 still fail in the 2-stage task, and it is just 2 stage, real world tasks have much more
+
+### Prompt #300 (`2026-12-28T21:54:50Z`, step `6750`)
+
+it means our normalization is not doing the good job? it should not wipe out stage 1's good gradient, is that the root cause? it can be stage by stage, that is totally fine, people learn to grow stage by stage too, the curiosity can tie with learning progress, when the stage is learned, it should have signs in grad norm etc right?
+
+### Prompt #301 (`2026-12-28T21:59:03Z`, step `6754`)
+
+yes, it sounds reasonable

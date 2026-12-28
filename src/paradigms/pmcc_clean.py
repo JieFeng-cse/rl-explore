@@ -177,6 +177,9 @@ VALID_CLEAN_ARMS = (
     # Wave-6B Unbiased Symmetric Retrace-Bellman (pre-clamped innovation weighted outside by Retrace continuation `c_n`, symmetric `alive==1` disconfirmation, N_envs-invariant 24k on-policy window, entropy-coupled directional variance):
     "v19_apex",
     "v19_clean_enc",
+    # Wave-7 Stage-Local Advantage Scaling & Learning-Progress Frontier Curiosity (per-state within-state action-contrast `denom_vec` preventing later-stage across-state values from crushing earlier-stage gradients, plus learning-progress stagnation-gated dimensionless world-model curiosity & directional variance):
+    "v20_apex",
+    "v20_clean_enc",
 )
 
 
@@ -289,8 +292,15 @@ class PMCCCleanConfig:
         )
 
     @property
-    def _is_v19_family(self) -> bool:
+    def _is_v20_family(self) -> bool:
         return self.arm in (
+            "v20_apex",
+            "v20_clean_enc",
+        )
+
+    @property
+    def _is_v19_family(self) -> bool:
+        return self._is_v20_family or self.arm in (
             "v19_apex",
             "v19_clean_enc",
         )
@@ -403,6 +413,10 @@ class PMCCCleanConfig:
     @property
     def use_unbiased_retrace_bellman(self) -> bool:
         return self._is_v19_family
+
+    @property
+    def use_stage_local_lp(self) -> bool:
+        return self._is_v20_family
 
     @property
     def use_anti_ratchet_precision(self) -> bool:
@@ -604,6 +618,7 @@ class PMCCCleanConfig:
                 "v17_clean_enc",
                 "v18_clean_enc",
                 "v19_clean_enc",
+                "v20_clean_enc",
             )
         if self._is_v_family or self._is_c18_family or self.arm in ("k3_no_sys_id", "f3_no_sys_id", "g3_no_sys_id", "h2_no_sys_id"):
             return False
@@ -1638,6 +1653,7 @@ class CleanMultiHorizonCritic(nn.Module):
         cap_sigma_z: bool = False,
         use_retrace_trunc: bool = False,
         use_unbiased_retrace: bool = False,
+        use_stage_local: bool = False,
         d_pol_ext: Optional[torch.Tensor] = None,
         return_y_best: bool = False,
     ) -> Any:
@@ -1660,6 +1676,31 @@ class CleanMultiHorizonCritic(nn.Module):
         var_acc = 1.0 - (gamma ** (2.0 * steps_m1))
         is_old_vec = is_old_col * (steps_vec > 1.5).to(y_all.dtype)
         off_drift_vec = (is_old_vec + d_pol_ext) if (use_retrace_trunc and d_pol_ext is not None) else is_old_vec
+
+        if use_stage_local:
+            retrace_c = torch.exp(-0.18 * raw_dev_vec - 0.25 * ex_dev_vec - 1.20 * off_drift_vec * var_acc)
+            sigma_z = (0.25 * s_reg).unsqueeze(-1)
+            sigma_delta = sigma_z * torch.sqrt(torch.clamp(var_acc, min=0.0))
+            up_sq = torch.clamp((F.relu(y_all - y_1 - 0.15 * sigma_delta) * inv_s).pow(2), max=1.60)
+            dn_sq = alive_vec * torch.clamp((F.relu(y_1 - y_all - 0.15 * sigma_delta) * inv_s).pow(2), max=1.60)
+            w_up = retrace_c * up_sq
+            w_dn = retrace_c * dn_sq
+            pos_lag_sq = (w_up.max(dim=-1, keepdim=True).values - w_up) + (w_dn.max(dim=-1, keepdim=True).values - w_dn)
+            y_best = y_1 + (retrace_c * F.relu(y_all - y_1 - 0.15 * sigma_delta)).max(dim=-1, keepdim=True).values
+
+            off_traj_var = 0.20 * raw_dev_vec + 0.25 * ex_dev_vec + 1.00 * off_drift_vec * var_acc
+            boot_err = gamma2n * alive_vec * sig_boot_sq_vec + 0.18 * var_acc + off_traj_var
+
+            crash_subopt = 2.20 * neg_drop * raw_dev_vec + 2.20 * off_drift_vec * neg_drop * (1.0 + neg_drop)
+            alive_subopt = torch.clamp(1.20 * off_drift_vec * neg_drop, max=3.50)
+            subopt_err = torch.where(alive_vec > 0.5, alive_subopt, crash_subopt)
+            eps_reg = 4.0 / float(max(self.num_bins, 1))
+
+            inv_err = 1.0 / (boot_err + subopt_err + pos_lag_sq + eps_reg)
+            w_out = inv_err / torch.sum(inv_err, dim=-1, keepdim=True)
+            if return_y_best:
+                return w_out, y_best.squeeze(-1)
+            return w_out
 
         if use_unbiased_retrace:
             retrace_c = torch.exp(-0.15 * raw_dev_vec - 0.25 * ex_dev_vec - 1.20 * off_drift_vec * var_acc)
@@ -2088,6 +2129,7 @@ def train_pmcc_clean(
                     "v17_clean_enc",
                     "v18_clean_enc",
                     "v19_clean_enc",
+                    "v20_clean_enc",
                 )
             )
             else (0.0 if (cfg.arm in ("z8_detach_sys_stem", "v8_pmcc_paramfree") or cfg._is_v9_family) else 0.25)
@@ -2224,6 +2266,12 @@ def train_pmcc_clean(
     )
     ret_scale_ema = torch.tensor(1.0, dtype=torch.float32, device=device)
     mad_2std_ema = torch.tensor(1.0, dtype=torch.float32, device=device)
+    act_scale_ema = torch.tensor(1.0, dtype=torch.float32, device=device)
+    q_fast_ema = torch.tensor(0.0, dtype=torch.float32, device=device)
+    q_slow_ema = torch.tensor(0.0, dtype=torch.float32, device=device)
+    ce_gn_fast_ema = torch.tensor(0.10, dtype=torch.float32, device=device)
+    ce_gn_base_ema = torch.tensor(0.10, dtype=torch.float32, device=device)
+    lp_init_done = torch.tensor(0.0, dtype=torch.float32, device=device)
     dev_step_ema = torch.tensor(0.15, dtype=torch.float32, device=device)
     disagree_ema = torch.tensor(0.10, dtype=torch.float32, device=device)
     ema_decay = torch.tensor(0.0, dtype=torch.float32, device=device)
@@ -2383,7 +2431,10 @@ def train_pmcc_clean(
             z_0_on, c_0_on, zm_0_on = encoder.encode_z_from_u_and_hist(u_0, h_hist_seq_on[:, 0])
 
             with torch.no_grad():
-                if cfg.use_regularized_scale:
+                if cfg.use_stage_local_lp:
+                    s_raw_0 = torch.minimum(ret_scale_ema, 2.0 * mad_2std_ema)
+                    s_base = torch.sqrt(s_raw_0.pow(2) + 1.0)
+                elif cfg.use_regularized_scale:
                     s_raw_0 = torch.minimum(ret_scale_ema, 4.0 * mad_2std_ema)
                     s_base = torch.sqrt(s_raw_0.pow(2) + 1.0)
                 elif cfg.clean_credit_and_scale:
@@ -2581,6 +2632,7 @@ def train_pmcc_clean(
                                 cap_sigma_z=cfg.use_pure_epistemic_boot,
                                 use_retrace_trunc=cfg.use_retrace_bellman_precision,
                                 use_unbiased_retrace=cfg.use_unbiased_retrace_bellman,
+                                use_stage_local=cfg.use_stage_local_lp,
                                 d_pol_ext=d_pol_rt,
                                 return_y_best=True,
                             )
@@ -3037,6 +3089,16 @@ def train_pmcc_clean(
             if iter_i == cfg.iters_per_update - 1:
                 with torch.no_grad():
                     e_gn_t = _grad_norm_tensor(all_enc_params)
+                    if cfg.use_stage_local_lp:
+                        ce_gn_cur = c_gn_t + 0.35 * e_gn_t
+                        ce_gn_fast_ema.mul_(0.96).add_(0.04 * ce_gn_cur)
+                        ce_gn_base_ema.copy_(
+                            torch.where(
+                                ce_gn_cur > ce_gn_base_ema,
+                                0.90 * ce_gn_base_ema + 0.10 * ce_gn_cur,
+                                0.998 * ce_gn_base_ema + 0.002 * ce_gn_cur,
+                            )
+                        )
             nn.utils.clip_grad_norm_(all_enc_params, cfg.max_grad_norm, foreach=use_fe)
             enc_opt.step()
             with torch.no_grad():
@@ -3124,24 +3186,53 @@ def train_pmcc_clean(
                 b_sc = torch.clamp(torch.maximum(sj[idx95] - sj[idx05], 2.0 * j_d.std()), min=sc_min)
                 j_med = sj[mid_idx]
                 b_mad_2std = torch.clamp(2.0 * NORMAL_MAD_TO_STD * torch.sort((j_d - j_med).abs()).values[mid_idx], min=sc_min)
+                act_diff_i = 0.5 * (
+                    (j_stoch.detach() - j_det_c.detach()).abs()
+                    + (ev_q0["q_mean"].detach() - ev_act_q["q_mean"][B:].detach()).abs()
+                )
+                b_act_sc = 2.5 * NORMAL_MAD_TO_STD * torch.sort(act_diff_i).values[mid_idx]
                 ret_scale_ema.mul_(ema_decay).add_((1.0 - ema_decay) * b_sc)
                 mad_2std_ema.mul_(ema_decay).add_((1.0 - ema_decay) * b_mad_2std)
+                act_scale_ema.mul_(ema_decay).add_((1.0 - ema_decay) * b_act_sc)
                 disagree_ema.mul_(ema_decay).add_((1.0 - ema_decay) * disagree.detach().mean())
                 ema_decay.fill_(eff_ema_decay)
+                if cfg.use_stage_local_lp:
+                    j_det_mean = j_det_c.detach().mean()
+                    q_fast_ema.copy_(torch.where(lp_init_done > 0.5, 0.98 * q_fast_ema + 0.02 * j_det_mean, j_det_mean))
+                    q_slow_ema.copy_(torch.where(lp_init_done > 0.5, 0.999 * q_slow_ema + 0.001 * j_det_mean, j_det_mean))
+                    lp_init_done.fill_(1.0)
 
             alpha = log_alpha.exp().detach()
             plateau_gate = sig_boot_sq.mean().detach()
-            if cfg.use_regularized_scale:
+            stag_gate = plateau_gate
+            if cfg.use_stage_local_lp:
+                denom_vec = torch.sqrt((2.5 * act_diff_i).pow(2) + act_scale_ema.pow(2) + 1.0)
+                denom = torch.sqrt(act_scale_ema.pow(2) + 1.0)
+                lp_val = F.relu(q_fast_ema - q_slow_ema) / (act_scale_ema + 1.0)
+                div_ratio = mad_2std_ema / (ret_scale_ema + 1.0)
+                ce_act_ratio = torch.clamp(ce_gn_fast_ema / (ce_gn_base_ema + 1e-4), 0.0, 2.0)
+                active_prog = 2.5 * lp_val + 0.9 * div_ratio * ce_act_ratio
+                stag_gate = torch.clamp(torch.exp(-1.5 * active_prog), min=0.05, max=1.0)
+            elif cfg.use_regularized_scale:
                 s_raw_a = torch.minimum(ret_scale_ema, 4.0 * mad_2std_ema)
                 denom = torch.sqrt(s_raw_a.pow(2) + 1.0)
+                denom_vec = denom
             elif cfg.clean_credit_and_scale:
                 denom = torch.sqrt(raw_var_z_0 + mad_2std_ema.pow(2))
+                denom_vec = denom
             elif cfg.use_timerfree_general:
                 denom = torch.clamp(torch.minimum(ret_scale_ema, 4.0 * mad_2std_ema), min=0.05)
+                denom_vec = denom
             else:
                 denom = torch.clamp(ret_scale_ema, min=0.05)
+                denom_vec = denom
             if cfg.use_oac_return_units and (not cfg.keep_zero_rew_curiosity_with_oac):
                 pess_term = torch.zeros_like(disagree)
+            elif cfg.use_stage_local_lp and cfg.use_plateau_curiosity:
+                # Learning-progress stagnation-gated dimensionless frontier curiosity on `d_stoch` ONLY (`pi_det` calm!):
+                # stays active across Stage 1 -> Stage 2 -> ... -> Stage K whenever learning progress stalls (`stag_gate -> 1`),
+                # regardless of earlier-stage reward scale, and quiets automatically during active skill acquisition.
+                pess_term = -(0.30 * stag_gate) * d_stoch
             elif cfg.use_expl_exploit_coupling and cfg.use_plateau_curiosity:
                 # Scale-invariant plateau curiosity (`+0.10 * E[1 - R^2_critic] * (disagree / disagree_ema)`):
                 # active on both initial flat plateaus AND non-zero Stage-1 sub-goal plateaus (`PlaceApple` at 19.9),
@@ -3320,15 +3411,22 @@ def train_pmcc_clean(
                 jump_loss = torch.zeros((), dtype=torch.float32, device=device)
                 jump_frac = torch.zeros((), dtype=torch.float32, device=device)
 
-            adv_term = (
-                (j_combined - j_combined.detach().mean()) / denom
-                if cfg.use_regularized_scale
-                else (j_combined / (denom + 1e-6))
-            )
+            if cfg.use_stage_local_lp:
+                adv_term = (j_combined - j_det_c.detach()) / denom_vec
+            elif cfg.use_regularized_scale:
+                adv_term = (j_combined - j_combined.detach().mean()) / denom
+            else:
+                adv_term = j_combined / (denom + 1e-6)
             if cfg.use_decoupled_sigma_oac:
                 assert pi_sigma_only is not None
                 ev_ep_sig = critic.evaluate(s_0_ctrl, pi_sigma_only, val_dist, s_base)
-                if cfg.use_unbiased_retrace_bellman:
+                if cfg.use_stage_local_lp:
+                    ep_dir_gain = (ev_ep_sig["q_max"] - ev_ep_sig["q_min"]) - (
+                        ev_act_q["q_max"][B:] - ev_act_q["q_min"][B:]
+                    ).detach()
+                    ep_gate = torch.clamp(0.50 * stag_gate + 8.0 * alpha, max=0.50)
+                    ep_sigma_term = ep_gate * (ep_dir_gain / denom_vec)
+                elif cfg.use_unbiased_retrace_bellman:
                     ep_dir_gain = (ev_ep_sig["q_max"] - ev_ep_sig["q_min"]) - (
                         ev_act_q["q_max"][B:] - ev_act_q["q_min"][B:]
                     ).detach()
@@ -3394,7 +3492,12 @@ def train_pmcc_clean(
                     for p_pol, p_a in zip(actor_polyak_p_t, actor_p_t):
                         p_pol.lerp_(p_a, sf_ct)
 
-            eff_targ_ent = (targ_ent_per_dim + 0.35 * plateau_gate) if cfg.use_expl_exploit_coupling else targ_ent_per_dim
+            if cfg.use_stage_local_lp:
+                eff_targ_ent = targ_ent_per_dim + 0.12 * stag_gate
+            elif cfg.use_expl_exploit_coupling:
+                eff_targ_ent = targ_ent_per_dim + 0.35 * plateau_gate
+            else:
+                eff_targ_ent = targ_ent_per_dim
             alpha_loss = -(log_alpha * (mean_lp.detach() + eff_targ_ent)).mean()
             alpha_opt.zero_grad(set_to_none=False)
             alpha_loss.backward()
