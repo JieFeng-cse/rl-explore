@@ -1,7 +1,7 @@
 # All User Prompts — RL Exploration & PMCC Evolution
 
 - **Conversation ID:** `f5dfc86f-78b7-41e9-8f9b-77d419602335`
-- **Total Explicit User Prompts:** `310`
+- **Total Explicit User Prompts:** `313`
 
 ---
 
@@ -1249,3 +1249,15 @@ yes, what is your plan based on the discussion
 ### Prompt #310 (`2026-12-28T23:10:45Z`, step `6847`)
 
 launch
+
+### Prompt #311 (`2026-12-28T23:21:47Z`, step `6936`)
+
+you said the ppo pull failed because it is learning pi(so) to probably not reasonable action, but then that is true for ppo too, why it work
+
+### Prompt #312 (`2026-12-28T23:28:22Z`, step `6940`)
+
+and there are many 2-stage style problems, place apple and stackcube are, but they are kindly solved
+
+### Prompt #313 (`2026-12-29T00:14:37Z`, step `6953`)
+
+so progress? improved or failed again

@@ -308,3 +308,6 @@
 {"prompt_number": 308, "step_index": 6822, "created_at": "2026-12-28T22:46:12Z", "prompt": "then in this case, how the world model is used, and do we still keep the 3-step world model"}
 {"prompt_number": 309, "step_index": 6840, "created_at": "2026-12-28T22:53:40Z", "prompt": "yes, what is your plan based on the discussion"}
 {"prompt_number": 310, "step_index": 6847, "created_at": "2026-12-28T23:10:45Z", "prompt": "launch"}
+{"prompt_number": 311, "step_index": 6936, "created_at": "2026-12-28T23:21:47Z", "prompt": "you said the ppo pull failed because it is learning pi(so) to probably not reasonable action, but then that is true for ppo too, why it work"}
+{"prompt_number": 312, "step_index": 6940, "created_at": "2026-12-28T23:28:22Z", "prompt": "and there are many 2-stage style problems, place apple and stackcube are, but they are kindly solved"}
+{"prompt_number": 313, "step_index": 6953, "created_at": "2026-12-29T00:14:37Z", "prompt": "so progress? improved or failed again"}
