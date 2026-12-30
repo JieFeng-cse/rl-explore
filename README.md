@@ -155,9 +155,9 @@ Redraw the figures on this page and print the per-task table:
 | [`doc/2026-12-30_v10_implementation_inventory.md`](doc/2026-12-30_v10_implementation_inventory.md) | Every mechanism in the version 10 code |
 | [`doc/2026-12-30_v10_slowdown_ablations_and_fix.md`](doc/2026-12-30_v10_slowdown_ablations_and_fix.md) | Why version 10 learns slowly, and other faults found in the benchmark |
 | [`doc/2026-12-30_v11_misses_and_simple_unified_plan.md`](doc/2026-12-30_v11_misses_and_simple_unified_plan.md) | Version 11 and the plan to reduce it to a minimal form |
-| `doc/2026-12-29_*.md`, `doc/2026-12-30_v8_*.md`, `doc/2026-12-30_v9_*.md` | Design notes and reviews for versions 1 to 9 |
-| [`SYSTEMATIC_SUMMARY_AND_DESIGN_REVIEW.md`](SYSTEMATIC_SUMMARY_AND_DESIGN_REVIEW.md) | Review of all work before CleanRL |
+| [`doc/archive/clean_rl_v1_to_v9/`](doc/archive/clean_rl_v1_to_v9/) (index in [`doc/archive/README.md`](doc/archive/README.md)) | Design notes and reviews for versions 1 to 9 |
+| [`doc/archive/pre_clean_rl/SYSTEMATIC_SUMMARY_AND_DESIGN_REVIEW.md`](doc/archive/pre_clean_rl/SYSTEMATIC_SUMMARY_AND_DESIGN_REVIEW.md) | Review of all work before CleanRL |
 
 ## Earlier work (before 29 December 2026)
 
-Before CleanRL the repository explored a family of methods named PMCC (precision-weighted multi-horizon causal control) in `src/paradigms/`. Its results and figures are kept in [`REPORT.md`](REPORT.md), [`PMCC_DESIGN_DOC.md`](PMCC_DESIGN_DOC.md), [`DESIGN_EVOLUTION_AND_ABLATIONS.md`](DESIGN_EVOLUTION_AND_ABLATIONS.md) and [`RESEARCH_LOG.md`](RESEARCH_LOG.md).
+Before CleanRL the repository explored a family of methods named PMCC (precision-weighted multi-horizon causal control) in `src/paradigms/`. Its results and figures are kept in [`doc/archive/pre_clean_rl/REPORT.md`](doc/archive/pre_clean_rl/REPORT.md), [`doc/archive/pre_clean_rl/PMCC_DESIGN_DOC.md`](doc/archive/pre_clean_rl/PMCC_DESIGN_DOC.md), [`doc/archive/pre_clean_rl/DESIGN_EVOLUTION_AND_ABLATIONS.md`](doc/archive/pre_clean_rl/DESIGN_EVOLUTION_AND_ABLATIONS.md) and [`doc/archive/pre_clean_rl/RESEARCH_LOG.md`](doc/archive/pre_clean_rl/RESEARCH_LOG.md).
