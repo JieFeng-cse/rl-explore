@@ -425,12 +425,14 @@ def run_daemon(results_dir: Path, log_dir: Path, max_procs_per_gpu: int = 5, max
             tot_procs = ext_tot + own_tot
             tot_hvy = ext_hvy + own_hvy
 
-            if tot_procs >= max_procs_per_gpu or eff_free_mb < 6_000:
+            eff_max_procs = (max_procs_per_gpu + 2) if used_mb < 46_000 else max_procs_per_gpu
+            eff_max_heavy = (max_heavy_per_gpu + 1) if used_mb < 46_000 else max_heavy_per_gpu
+            if tot_procs >= eff_max_procs or eff_free_mb < 6_000:
                 continue
 
             picked: Optional[BenchJob] = None
-            # Prefer filling up to `max_heavy_per_gpu` heavy jobs first when sufficient VRAM is free!
-            if heavy_q and tot_hvy < max_heavy_per_gpu:
+            # Prefer filling up to `eff_max_heavy` heavy jobs first when sufficient VRAM is free!
+            if heavy_q and tot_hvy < eff_max_heavy:
                 idx_h = 0
                 while idx_h < min(len(heavy_q), 32):
                     cand = heavy_q[idx_h]
