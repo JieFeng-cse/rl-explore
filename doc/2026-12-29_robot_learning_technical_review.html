@@ -1,0 +1,730 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Learning continuous control from interaction</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Source+Serif+4:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<style>
+  @page { size: Letter; margin: 19mm 19mm 18mm 19mm; }
+  html { font-size: 10.2pt; }
+  body { font-family: "Inter", "DejaVu Sans", sans-serif; color: #1c2430; line-height: 1.48; margin: 0; }
+  h1 { font-family: "Source Serif 4", "DejaVu Serif", serif; font-size: 20pt; font-weight: 600; margin: 0 0 2pt; line-height: 1.15; }
+  .date { color: #5b6675; font-size: 9pt; margin-bottom: 9pt; }
+  h2 { font-family: "Source Serif 4", "DejaVu Serif", serif; font-size: 15pt; font-weight: 600; margin: 20pt 0 5pt; break-after: avoid; }
+  h3 { font-size: 11pt; font-weight: 600; margin: 13pt 0 3pt; break-after: avoid; }
+  p { margin: 0 0 6.5pt; }
+  .summary { border-left: 3px solid #0d6b5f; padding: 2pt 0 2pt 11pt; margin-bottom: 4pt; }
+  table { border-collapse: collapse; width: 100%; margin: 7pt 0 4pt; font-size: 9pt; }
+  tr { break-inside: avoid; }
+  th { text-align: left; font-weight: 600; border-top: 1.2px solid #1c2430; border-bottom: 0.8px solid #1c2430; padding: 4pt 6pt 4pt 0; vertical-align: bottom; }
+  td { border-bottom: 0.5px solid #ccd3dc; padding: 4pt 6pt 4pt 0; vertical-align: top; }
+  td.n, th.n { text-align: right; padding-right: 0; padding-left: 6pt; white-space: nowrap; }
+  .cap { color: #5b6675; font-size: 8.6pt; margin: 3pt 0 10pt; break-before: avoid; }
+  figure { margin: 9pt 0 3pt; break-inside: avoid; }
+  svg { width: 100%; height: auto; display: block; }
+  svg text { font-family: "Inter", "DejaVu Sans", sans-serif; }
+  .eq { font-family: "Source Serif 4", "DejaVu Serif", serif; font-size: 12pt; text-align: center; margin: 8pt 0; break-inside: avoid; }
+  .eq i, p i.v, td i.v { font-family: "Source Serif 4", "DejaVu Serif", serif; }
+  .best { color: #0d6b5f; font-weight: 600; }
+  .keep { break-inside: avoid; }
+</style>
+</head>
+<body>
+
+<h1>Learning continuous control from interaction</h1>
+<div class="date">29 December 2026, revised 30 December 2026</div>
+
+<div class="summary">
+<p>We want one learning algorithm, with one group of settings, that learns any continuous control task from its own interaction. Our starting claim was that this needs two things done well. The agent needs a state that holds everything the decision depends on, which we also call the representation, and it needs a value estimate that judges each action fairly. The results support both and add to them. The algorithm has four parts, each with one job. The representation holds what the outcome depends on. The value describes what the policy that runs would earn. The policy follows the value. Exploration reaches states the policy would not reach by itself. Two conditions apply to all four parts. Each part needs enough updates, and what a part has learned must not be undone while the other parts keep changing. The state is learned only by predicting what happens next. The value is learned from a target that follows recorded experience while the robot acted like its policy and stops at exploratory actions.</p>
+<p>With the same settings, the algorithm opens a door in 3 of 3 runs and stacks a cube in 2 of 2 runs. Proximal Policy Optimization and SimBaV2 stack the cube in none. In one version, following recorded rewards for a few steps doubled the average score on a walking task with hidden velocities, from 1,345 to 2,797 over three runs each, with a wide spread between runs. The most recent version did not keep that gain. With the multi-step target it still opens the door, in 100% and 94% of test episodes in its two finished runs, and stacks the cube in 94% in its one finished run. It also solves two humanoid tasks on which both published methods score 0%, placing an apple in a bowl in 100% and carrying a box in 94% of test episodes, one finished run each. Three questions remain open. A learned gait is sometimes lost late in training. We cannot yet say which change solved the apple task. Every task so far shaped the design, so generality is untested.</p>
+<p>Taken together, the results give one picture of how the parts work (Section 6). The four parts form a loop in which each one limits the next. Each part holds a trade-off between two goals. The largest gain came from giving the critics more updates. Further gains came from a rule that decides, for each recorded step, how far the target follows the recording.</p>
+</div>
+
+<h2>1. Motivation</h2>
+
+<p>Current methods for continuous control are each strong on one family of tasks. Our own earlier versions showed the same pattern on two manipulation tasks, and the reason for it shaped the whole design.</p>
+
+<p>The versions differ in the value target. The critic is the network that estimates the future reward of an action, and the value target is the number it is trained to predict for a recorded action. There are two standard ways to build it. The one-step target uses one recorded reward and then the critic's own estimate <i class="v">V</i> of the next state.</p>
+
+<div class="eq"><i>r<sub>t</sub></i> + 0.99 <i>V<sub>t+1</sub></i></div>
+
+<p>The multi-step target uses <i class="v">n</i> recorded rewards, each discounted by 0.99 per step, and only then the critic's estimate.</p>
+
+<div class="eq"><i>r<sub>t</sub></i> + 0.99 <i>r<sub>t+1</sub></i> + … + 0.99<sup><i>n</i>−1</sup> <i>r<sub>t+n−1</sub></i> + 0.99<sup><i>n</i></sup> <i>V<sub>t+n</sub></i></div>
+
+<p>The multi-step target carries a late reward back to an early action in one update. Its cost is that all <i class="v">n</i> recorded steps were taken by the exploring robot, not by the current policy.</p>
+
+<table class="keep">
+<tr><th style="width:30%">Version</th><th>How the value target is built</th><th class="n">Door opened</th><th class="n">Cube stacked</th></tr>
+<tr><td>First version</td><td>Multi-step targets of several lengths, mixed with hand-set weights</td><td class="n">100%</td><td class="n">0%</td></tr>
+<tr><td>Intermediate versions</td><td>A mix of a few multi-step targets, with other changes</td><td class="n">0 of 15 runs</td><td class="n">83%</td></tr>
+<tr><td>Current code, Retrace</td><td>Retrace target, defined below, over up to 64 steps</td><td class="n">4%</td><td class="n">88%</td></tr>
+<tr><td>Current code, one-step</td><td>One-step target</td><td class="n best">100%</td><td class="n best">100%</td></tr>
+</table>
+<div class="cap">Table 1. Until the last row, every version solved one of the two tasks and failed the other. Success of the final policy after 2 million steps.</div>
+
+<p>Both failures come from the same place, the value target. A multi-step target assumes the recording shows what the policy would do after the first action. During exploration it does not, and the two tasks expose two different errors.</p>
+
+<p>Stacking fails when the target follows the recording through bad luck. A stacked cube is fragile. After a good placement, almost any exploratory twitch knocks the cube off. A multi-step target follows the recording through that twitch and gives the placement the return of a fallen cube. The value learns that placing is worthless, and the policy stops placing. In a matched earlier comparison, one-step variants stacked the cube in 88% and 94% of trials where the multi-step variant stacked none.</p>
+
+<p>The door fails when the repair for that blame overshoots. The Retrace target is the published repair. It starts from the one-step target and adds a correction from the next recorded step.</p>
+
+<div class="eq"><i>G<sub>t</sub></i> = <i>r<sub>t</sub></i> + 0.99 [ <i>V<sub>t+1</sub></i> + <i>c<sub>t+1</sub></i> ( <i>G<sub>t+1</sub></i> − <i>Q<sub>t+1</sub></i> ) ]</div>
+
+<p>Here <i class="v">G</i> at the next step is the Retrace target of the next recorded action, <i class="v">Q</i> is the critic's current estimate for that same action, and <i class="v">c</i> is a weight between 0 and 1. The correction is the amount by which the recording did better or worse than the critic expected for the action that was actually taken. If that action was a twitch and the critic already rates it low, the correction is near zero and the earlier placement is not blamed. The Retrace version accordingly stacks the cube in 88% of trials.</p>
+
+<p>The weakness is that the corrections add up along the sequence. The target is no longer an average of returns that can occur, and nothing bounds it. On the door, the latch is found rarely and mostly by chance, so a few recordings do far better than the critic expected. The predicted return reached 3,171 while only 3% of collection episodes succeeded. The true return cannot exceed 2,000. The policy then follows a value that promises more than it can deliver. This part is less certain than the stacking part, because the Retrace runs also had a quarter of the critic updates. The door failures of the intermediate versions were never explained, and those runs used a simulator wrapper with a fault at episode resets.</p>
+
+<p>The one-step target avoids both errors because it never follows the recording past one action. It pays for that on tasks with late rewards. The goal is therefore a target that follows the recording only where the recording behaves like the policy, and that stays an average of returns that can occur. Section 4.3 builds it from the λ-return of TD(λ).</p>
+
+<p>We start from a simple view of where the difficulty sits. Improving a policy is hill climbing once two things are in place.</p>
+
+<p>The first is a good representation. The state the agent decides from must contain what the outcome depends on. A single sensor reading often does not. In our Walker task the velocities are hidden, so the same pose can mean falling or recovering.</p>
+
+<p>The second is a good value. The estimate of future reward must be fair to each action. It must not reward luck, it must not blame a good action for a later exploratory mistake, and it must carry news of a late reward back to the action that earned it.</p>
+
+<p>These two explain most of our results. The door and the cube were failures of the value target. The remaining results add two more parts and two conditions that apply to every part.</p>
+
+<p>The third part is a policy that follows the value. The actor climbs the critics' estimate, blended with a short lookahead through a learned model. When the actor inside that lookahead was fed inputs it had never seen, the lookahead overrated poor actions on 73% of tested Hopper states (Section 4.4).</p>
+
+<p>The fourth part is exploration that reaches new states. A humanoid that grasped an apple did not lift it in the version measured in Section 4.5, because the trained policy corrects every noise we add to its actions. The value then never sees the experience that would improve it.</p>
+
+<p>The first condition is speed. Every part improves only when it is updated. The largest single gain came from updating the critics four times as often (Section 5.2).</p>
+
+<p>The second condition is stability. What a part has learned must not be undone while the other parts keep changing. On Hopper a working gait was lost, and restoring the earlier actor alone recovered it. On Walker the final actor was the best one tested, and the gait was lost because the encoder and the input scaling had moved under it (Section 5.3).</p>
+
+<p>Table 2 lists the failures we met and the design choice each one led to. Section 6 returns to how the parts and the conditions fit together.</p>
+
+<table>
+<tr><th style="width:15%">Part or condition</th><th style="width:43%">What goes wrong without it</th><th>Design choice</th></tr>
+<tr><td rowspan="2">Representation</td><td>One reading does not show velocities, delays or the effect of the last action.</td><td>An encoder reads a short history of readings and actions (Section 4.1).</td></tr>
+<tr><td>Reward is rare early in training, so reward alone cannot teach a state.</td><td>The state is trained only to predict the next state, reward and episode end.</td></tr>
+<tr><td rowspan="4">Value</td><td>An estimate trained on its own predictions drifts upward.</td><td>Two critics, and the lower one sets the target (Section 4.2).</td></tr>
+<tr><td>Reward arrives late. Our Hopper task pays every 50 steps.</td><td>The target follows recorded rewards for several steps (Section 4.3).</td></tr>
+<tr><td>Recorded experience contains exploratory mistakes. Following through them blames the earlier action.</td><td>A weight <i class="v">c</i> stops the target at actions the policy would not take.</td></tr>
+<tr><td>Returns range from 0.01 to 3,000 across tasks.</td><td>Returns are predicted as categories on a compressed scale.</td></tr>
+<tr><td>Policy</td><td>Inside the lookahead the actor was fed inputs it had never seen, and poor actions were overrated.</td><td>A second actor that reads only the state chooses the actions inside the lookahead (Section 4.4).</td></tr>
+<tr><td rowspan="2">Exploration</td><td>Exploratory actions distort the value.</td><td>Exploration acts only during data collection and is marked in the record (Section 4.5).</td></tr>
+<tr><td>A trained policy corrects added noise, so new states are never reached.</td><td>A few joints are held at a fixed command while the others follow the policy.</td></tr>
+<tr><td>Speed</td><td>A critic with too few updates is not accurate when the actor uses it.</td><td>The critics are updated more often than the actor (Section 4.2).</td></tr>
+<tr><td rowspan="2">Stability</td><td>Later updates move the actor away from a working skill.</td><td>A slow copy of the actor is deployed, and a penalty limits how far the trained actor moves from it (Section 4.4).</td></tr>
+<tr><td>The input scaling jumps while the networks move slowly.</td><td>Everything the deployed policy reads has a slow copy (Section 4.6).</td></tr>
+</table>
+<div class="cap">Table 2. Each design choice answers a failure of one of the four parts or of one of the two conditions.</div>
+
+<h2>2. What we build on</h2>
+
+<p>None of the parts is new on its own. The contribution is the combination and the rules that connect the parts. Table 3 lists the sources.</p>
+
+<table>
+<tr><th style="width:27%">Source</th><th style="width:36%">What we take</th><th>What we change</th></tr>
+<tr><td>Soft Actor-Critic (Haarnoja et al., 2018)</td><td>An actor with a randomness bonus, two critics, learning from stored experience.</td><td>The base everything else is added to.</td></tr>
+<tr><td>SimBa and SimBaV2 (Lee et al., 2025)</td><td>Residual blocks with layer normalization, running input scaling, bounded weight norms.</td><td>We add a history input. We bound each weight row at twice its starting norm, because forcing unit norm inflated one layer tenfold.</td></tr>
+<tr><td>DreamerV3 (Hafner et al., 2023) and TD-MPC2 (Hansen et al., 2024)</td><td>Returns and rewards as categories on a compressed scale. A predictive model in the learned state.</td><td>No planning when acting. The model shapes the state and gives a 3-step lookahead during training.</td></tr>
+<tr><td>Model-based value expansion (Feinberg et al., 2018)</td><td>Scoring an action with a short model rollout.</td><td>The rollout is weighted by how much two copies of the model agree.</td></tr>
+<tr><td>TD(λ) (Sutton, 1988), Q(λ) (Watkins, 1989) and generalized advantage estimation (Schulman et al., 2016)</td><td>The λ-return, a weighted average of multi-step targets of every length. Cutting it at actions the policy would not take.</td><td>Only the rule that sets the weight at each step is ours. It uses action distance and exploration marks.</td></tr>
+<tr><td>Retrace (Munos et al., 2016)</td><td>A multi-step target for stored experience, tested as the alternative.</td><td>Not kept. Its target has no bound and overrated the door.</td></tr>
+<tr><td>Random network distillation (Burda et al., 2018) and Go-Explore (Ecoffet et al., 2021)</td><td>A novelty signal, and first returning to a known state before exploring.</td><td>Used only to choose exploratory moves. Novelty never enters the value or the policy.</td></tr>
+</table>
+<div class="cap">Table 3. Prior work behind each part of the design.</div>
+
+<h2>3. The algorithm at a glance</h2>
+
+<p>The algorithm repeats four stages (Figure 1). It collects experience with exploration, records it together with a mark on every exploratory action, learns a state, a value and a policy from the record, and deploys slow copies of what it learned.</p>
+
+<figure>
+<svg viewBox="0 0 720 150" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#1c2430"/></marker>
+  </defs>
+  <g fill="#f3f6f8" stroke="#1c2430" stroke-width="1">
+    <rect x="6" y="14" width="150" height="84" rx="5"/>
+    <rect x="190" y="14" width="150" height="84" rx="5"/>
+    <rect x="374" y="14" width="170" height="84" rx="5" fill="#e3f1ee" stroke="#0d6b5f"/>
+    <rect x="578" y="14" width="136" height="84" rx="5"/>
+  </g>
+  <g font-size="12" font-weight="600" fill="#1c2430">
+    <text x="18" y="34">1. Collect</text><text x="202" y="34">2. Record</text><text x="386" y="34">3. Learn</text><text x="590" y="34">4. Deploy</text>
+  </g>
+  <g font-size="10" fill="#3c4756">
+    <text x="18" y="52">Slow policy acts in</text><text x="18" y="66">many simulators,</text><text x="18" y="80">with exploration</text>
+    <text x="202" y="52">Readings, actions,</text><text x="202" y="66">rewards, and a mark</text><text x="202" y="80">on exploratory actions</text>
+    <text x="386" y="52">State, from prediction</text><text x="386" y="66">Value, from recorded returns</text><text x="386" y="80">Policy, from the value</text>
+    <text x="590" y="52">Slow copies of the</text><text x="590" y="66">encoder and actor,</text><text x="590" y="80">no exploration</text>
+  </g>
+  <g stroke="#1c2430" stroke-width="1.2" fill="none" marker-end="url(#ar)">
+    <path d="M156,56 H188"/><path d="M340,56 H372"/><path d="M544,56 H576"/>
+    <path d="M459,98 V128 H81 V100"/>
+  </g>
+  <text x="270" y="142" font-size="10" fill="#3c4756" text-anchor="middle">updated slow policy collects the next data</text>
+</svg>
+<div class="cap">Figure 1. The learning loop. Exploration exists only in stage 1 and is marked in stage 2, so stage 3 can separate it from the policy's own behavior.</div>
+</figure>
+
+<p>Figure 2 shows stage 3 in detail. The main structural rule is the dashed line. The encoder is trained only by prediction. The critics and the actor read the state but cannot change it.</p>
+
+<figure>
+<svg viewBox="0 0 720 486" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <marker id="a2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#1c2430"/></marker>
+    <marker id="a3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#0d6b5f"/></marker>
+  </defs>
+  <!-- inputs -->
+  <rect x="230" y="6" width="260" height="56" rx="5" fill="#f3f6f8" stroke="#1c2430"/>
+  <text x="242" y="24" font-size="12" font-weight="600">Inputs at step t</text>
+  <text x="242" y="39" font-size="10" fill="#3c4756">History: 15 past changes of readings, and actions</text>
+  <text x="242" y="53" font-size="10" fill="#3c4756">Direct input u: reading, last change, last 2 actions</text>
+  <!-- encoder -->
+  <rect x="230" y="92" width="260" height="70" rx="5" fill="#f3f6f8" stroke="#1c2430"/>
+  <text x="242" y="110" font-size="12" font-weight="600">Encoder</text>
+  <text x="242" y="125" font-size="10" fill="#3c4756">State z has two parts.</text>
+  <text x="242" y="139" font-size="10" fill="#3c4756">Motion part: from the history only</text>
+  <text x="242" y="153" font-size="10" fill="#3c4756">Situation part: from the history and u</text>
+  <!-- prediction losses -->
+  <rect x="6" y="92" width="190" height="70" rx="5" fill="#e3f1ee" stroke="#0d6b5f"/>
+  <text x="16" y="110" font-size="12" font-weight="600" fill="#0d6b5f">Prediction error</text>
+  <text x="16" y="125" font-size="10" fill="#3c4756">next state, readings,</text>
+  <text x="16" y="139" font-size="10" fill="#3c4756">reward, episode end,</text>
+  <text x="16" y="153" font-size="10" fill="#3c4756">over 3 recorded actions</text>
+  <!-- models -->
+  <rect x="524" y="92" width="190" height="70" rx="5" fill="#f3f6f8" stroke="#1c2430"/>
+  <text x="534" y="110" font-size="12" font-weight="600">Two predictive models</text>
+  <text x="534" y="125" font-size="10" fill="#3c4756">(z, action) gives next z,</text>
+  <text x="534" y="139" font-size="10" fill="#3c4756">reward and episode end</text>
+  <text x="534" y="153" font-size="10" fill="#3c4756">Applied 3 times in a row</text>
+  <!-- divider -->
+  <line x1="6" y1="186" x2="714" y2="186" stroke="#8a94a3" stroke-width="1" stroke-dasharray="5 4"/>
+  <text x="6" y="200" font-size="9.5" fill="#5b6675">No training signal crosses this line upward.</text>
+  <text x="664" y="200" font-size="9.5" fill="#5b6675" text-anchor="end">Critics and actor read s = [u, z].</text>
+  <!-- critics -->
+  <rect x="110" y="222" width="230" height="60" rx="5" fill="#f3f6f8" stroke="#1c2430"/>
+  <text x="122" y="240" font-size="12" font-weight="600">Two critics</text>
+  <text x="122" y="255" font-size="10" fill="#3c4756">Q(s, a): return after taking action a,</text>
+  <text x="122" y="269" font-size="10" fill="#3c4756">as categories on a compressed scale</text>
+  <!-- actor -->
+  <rect x="380" y="222" width="230" height="60" rx="5" fill="#f3f6f8" stroke="#1c2430"/>
+  <text x="392" y="240" font-size="12" font-weight="600">Actor</text>
+  <text x="392" y="255" font-size="10" fill="#3c4756">s gives the mean and the spread</text>
+  <text x="392" y="269" font-size="10" fill="#3c4756">of the action</text>
+  <!-- target -->
+  <rect x="6" y="326" width="334" height="76" rx="5" fill="#e3f1ee" stroke="#0d6b5f"/>
+  <text x="16" y="344" font-size="12" font-weight="600" fill="#0d6b5f">Critic target G</text>
+  <text x="16" y="360" font-size="10" fill="#3c4756">Recorded reward, plus a blend of the recorded return</text>
+  <text x="16" y="374" font-size="10" fill="#3c4756">(weight c) and the slow critics' value of the slow</text>
+  <text x="16" y="388" font-size="10" fill="#3c4756">actor's action (weight 1 − c)</text>
+  <!-- score -->
+  <rect x="380" y="326" width="334" height="76" rx="5" fill="#e3f1ee" stroke="#0d6b5f"/>
+  <text x="390" y="344" font-size="12" font-weight="600" fill="#0d6b5f">Actor score J</text>
+  <text x="390" y="360" font-size="10" fill="#3c4756">A blend of the critics' Q and the models' 3-step</text>
+  <text x="390" y="374" font-size="10" fill="#3c4756">lookahead. The lookahead counts less when the</text>
+  <text x="390" y="388" font-size="10" fill="#3c4756">two models disagree.</text>
+  <!-- slow copies -->
+  <rect x="110" y="428" width="500" height="50" rx="5" fill="#f3f6f8" stroke="#1c2430"/>
+  <text x="122" y="446" font-size="12" font-weight="600">Slow copies of the encoder, critics, actor and input scaling</text>
+  <text x="122" y="462" font-size="10" fill="#3c4756">They follow the trained networks slowly. They build the targets, collect the data and are deployed.</text>
+  <!-- arrows: data flow (black) -->
+  <g stroke="#1c2430" stroke-width="1.2" fill="none" marker-end="url(#a2)">
+    <path d="M360,62 V90"/>
+    <path d="M490,127 H522"/>
+    <path d="M300,162 V206 H225 V220" stroke-dasharray="4 3"/>
+    <path d="M420,162 V206 H495 V220" stroke-dasharray="4 3"/>
+    <path d="M300,282 V304 H420 V324"/>
+    <path d="M680,162 V324"/>
+  </g>
+  <text x="308" y="318" font-size="9.5" fill="#3c4756" text-anchor="end">Q</text>
+  <text x="674" y="262" font-size="9.5" fill="#3c4756" text-anchor="end">lookahead</text>
+  <!-- arrows: training signal (green) -->
+  <g stroke="#0d6b5f" stroke-width="1.6" fill="none" marker-end="url(#a3)">
+    <path d="M196,127 H228"/>
+    <path d="M170,326 V284"/>
+    <path d="M560,326 V284"/>
+  </g>
+  <g font-size="9.5" fill="#0d6b5f">
+    <text x="212" y="120" text-anchor="middle">trains</text>
+    <text x="164" y="310" text-anchor="end">trains</text>
+    <text x="566" y="310">trains</text>
+  </g>
+</svg>
+<div class="cap">Figure 2. Information flow in one update. Black arrows carry values, green arrows carry training signals, and dashed arrows pass values without a training signal.</div>
+</figure>
+
+<h2>4. The components</h2>
+
+<p>Each subsection gives what the part does, why it is built that way, and what evidence exists for it. Numbers are for the current design. The versions in Table 6 used an 8-step history and smaller networks.</p>
+
+<h3>4.1 State: a history encoder trained by prediction</h3>
+
+<p>The encoder turns recent interaction into a state <i class="v">z</i>. Its input is the last 15 changes of the sensor readings together with the actions taken. Three convolution layers over time summarize this history. Each layer looks only at the past.</p>
+
+<p>The state has two parts. The motion part is computed from the history alone. It cannot copy the current pose, so it has to encode how the body is moving and how it responds to actions. The situation part combines the history with the direct input <i class="v">u</i>, which holds the current reading, its last change and the last two actions. Both parts are rescaled to a fixed length, which keeps their size stable through training.</p>
+
+<p>The critics and the actor receive <i class="v">u</i> next to <i class="v">z</i>. This direct path matters. In an earlier version, forcing all information through the learned state reduced the Humanoid score from 7,109 to 904.</p>
+
+<p>The encoder is trained together with a predictive model. Given the state and an action, the model predicts the next state, the reward and whether the episode ends. We keep two copies of this model. They have the same design and do the same job, and they start from different random weights, like the two critics in section 4.2. Where the two copies predict different next states, the recorded data has not yet taught the model that situation. Training rolls both copies through 3 recorded actions and compares each predicted state with the state that a slowly updated copy of the encoder (Section 4.6) computes from the real continuation. A decoder also has to recover the readings and their changes from the state. The critic and actor losses do not reach the encoder.</p>
+
+<p>Is the model trained to know cause and effect? In a limited sense. The encoder is causal in time, because it never sees the future. The model learns the effect of an action, because it predicts what follows a state and an action, and the recorded actions contain random exploration that varies the action in similar states. No objective separates cause from correlation beyond that. It is a predictive model.</p>
+
+<p>The model helps in three ways. Prediction gives the state a training signal on every step, including the long early phase with little reward. A short lookahead under the current policy scores actions without reusing recorded mistakes. The disagreement between the two copies tells the actor how far to trust that lookahead.</p>
+
+<p>Evidence. In an earlier version, removing the history reduced the Walker score from 4,158 to 1,248. A unit test confirms that the value losses send no gradient into the encoder. The step from 8 to 16 history steps has not been tested alone.</p>
+
+<h3>4.2 Value: two critics</h3>
+
+<p>A critic estimates the return after taking action <i class="v">a</i> in state <i class="v">s</i>. It outputs probabilities over 201 return levels spaced on a compressed scale, and the estimate is their weighted mean. One group of settings then covers tasks whose returns differ by five orders of magnitude.</p>
+
+<p>We train two critics that differ only in their random start. There are two reasons.</p>
+
+<p>First, a critic learns from a target that contains its own prediction, and the policy seeks out actions the critic overrates. The errors feed themselves and the estimate drifts upward. Using the lower of two estimates in the target counters the drift.</p>
+
+<p>Second, the gap between the two critics measures how unsure the value is. The actor uses it to weigh the critics against the model lookahead. The exploration rule uses it to reject risky moves.</p>
+
+<p>The critics get 2 updates for every update of the actor and the two model copies. The critics are the bottleneck. They must be accurate before the actor can use them, and extra critic updates cost no extra interaction.</p>
+
+<p>A second, smaller value pair reads only the state <i class="v">z</i>. It estimates the return of following the policy from that state and closes each model lookahead. It is trained to match the main critics and sends no signal to the encoder.</p>
+
+<p>Evidence. Raising the update rate of all parts fourfold lifted sparse Cartpole from 307 to 754 and Hopper from 387 to 1,581. Two critics reduce the upward drift but do not remove it. On Door the true return cannot exceed 2,000, and the predicted return ended at 2,089 and 2,145 in two solved runs. We have not run a single-critic comparison.</p>
+
+<h3>4.3 The critic target and how <i class="v">c</i> is set</h3>
+
+<p>The target for a recorded action at step <i class="v">t</i> is its reward plus a discounted estimate of what follows. What follows is a blend of two answers. This is the λ-return, the target of TD(λ) and the quantity that generalized advantage estimation computes on fresh experience. We apply it to stored experience. The recursion is standard, and only the rule that sets the weight <i class="v">c</i> is ours.</p>
+
+<div class="eq"><i>G<sub>t</sub></i> = <i>r<sub>t</sub></i> + 0.99 [ (1 − <i>c<sub>t+1</sub></i>) <i>V<sub>t+1</sub></i> + <i>c<sub>t+1</sub></i> <i>G<sub>t+1</sub></i> ]</div>
+
+<p>Here <i class="v">r</i> is the recorded reward and 0.99 is the discount. <i class="v">V</i> is the lower of the two slow critics, evaluated at the slow actor's action in the next state. A slow critic or slow actor is a copy of the network that follows it slowly (Sections 4.4 and 4.6). It answers what the policy would earn from there. <i class="v">G</i> at the next step is the target of the next recorded action. It answers what the recording actually earned from there. The weight <i class="v">c</i> lies between 0 and 0.92. At 0 the target is the one-step target. With a constant <i class="v">c</i> it is the λ-return with λ equal to <i class="v">c</i>.</p>
+
+<p>The target is computed backward over a chunk of 32 consecutive recorded steps, so each step reuses the result of the step after it. Because every step is a weighted average, the target cannot exceed the largest possible return. The Retrace target of Section 1 adds a difference instead of averaging, and it predicted 3,171 on Door, where 2,000 is the limit.</p>
+
+<p>The weight is set by one question: would the policy have taken the next recorded action? Three rules answer it.</p>
+
+<table class="keep">
+<tr><th style="width:44%">Next recorded action</th><th>Weight <i class="v">c</i></th></tr>
+<tr><td>Random action from the first 4,000 warm-up steps, or marked as a deliberate exploratory move (Section 4.5)</td><td>0</td></tr>
+<tr><td>The episode ended before it</td><td>0</td></tr>
+<tr><td>Any other action</td><td>0.92 × exp(−0.6 × max(0, <i class="v">d</i> − 0.85))</td></tr>
+</table>
+<div class="cap">Table 4. How the continuation weight is set. The distance <i class="v">d</i> compares the recorded action with the slow actor's current mean action, in units of the policy's spread, as a root mean square over joints.</div>
+
+<p>Stopping the return at actions the policy would not take goes back to Q(λ), which stops at the first such action. Our rule is a gradual version for continuous actions. It uses no probability ratios, because they shrink to near zero with 20 to 40 joints. It is therefore a heuristic and carries no guarantee of converging to the policy's true value.</p>
+
+<p>An action within 0.85 spreads of the policy keeps the full 0.92. At a distance of 2 spreads the weight is 0.46, and at 3 spreads it is 0.25. The distance uses the current policy, not the policy that collected the data. As the policy changes, old recordings stop matching it and their targets shorten on their own.</p>
+
+<p>Only half of each batch uses this target. That half is drawn as chunks from the most recent 24,000 steps. The other half is drawn from all stored experience and uses the one-step target, because old experience rarely matches the current policy.</p>
+
+<p>Reach is the number of recorded steps over which a reward still enters the target with noticeable weight. The reach is short by design. With the full weight, a reward 5 steps ahead enters at 63% and a reward 50 steps ahead at 1%. Measured during training, the average reach is 3 to 5 steps. Longer delays are bridged by repeating updates, not by one long multi-step target.</p>
+
+<p>In the current design, <i class="v">V</i> is averaged over two actions placed symmetrically around the policy mean at 0.75 of its spread. The target then favors behavior that survives the policy's own noise. This matters on Walker, where a gait that works only without noise falls during collection.</p>
+
+<p>Evidence. Unit tests check the backward computation against a direct sum on 1,600 starts. In a two-step example with a later exploratory mistake that costs 10, following through it assigns −8.81 to the earlier good action, and cutting assigns +0.99. In training, the λ-return raised Walker from 1,345 to 2,797 and Hopper from 1,600 to 2,266. That comparison also changed how the batch is drawn. A control that keeps the same chunks and sets every weight to 0 has since finished on sparse Cartpole and confirms the gain (Section 5.4). The cut at marked moves has only been unit tested. The later versions that contain marked moves changed this rule (Section 5.4).</p>
+
+<h3>4.4 Policy: one actor and its copies</h3>
+
+<p>There is one trained actor. It maps <i class="v">s</i> to the mean and the spread of a Gaussian over actions, squashed into the allowed range. The mean is the sum of a linear map of the direct input and a residual network. The linear map gives a feedback controller from the first update.</p>
+
+<p>The actor is trained to raise a score <i class="v">J</i> that blends two estimates of the same action.</p>
+
+<div class="eq"><i>J</i> = (1 − <i>w</i>) <i>Q</i> + <i>w</i> <i>L</i></div>
+
+<p><i class="v">Q</i> is the critics' estimate, weighted toward the lower critic. <i class="v">L</i> is the lookahead. Both copies of the model are rolled 3 steps from the action, the predicted rewards are summed, and the small value pair closes the sum. The weight <i class="v">w</i> is the critics' disagreement divided by the sum of the critics' and the models' disagreement, and it is capped at 0.65. The lookahead counts more where the critics are unsure and less where the models are unsure.</p>
+
+<p>The score is divided by its own running range across the batch before the update. The same learning rate then works when returns are near 0.01 and near 3,000. A randomness bonus with an automatically tuned weight keeps the spread from collapsing.</p>
+
+<p>Two copies of the actor exist, each for a specific reason.</p>
+
+<p>The slow actor follows the trained actor at a rate of 0.4% per update. It defines <i class="v">V</i> in the target, it collects the data, and it is the policy we evaluate. A target built from the trained actor would move with every update. The slow copy gives the critics a steady policy to evaluate, and it keeps the deployed behavior from jumping.</p>
+
+<p>The mirror actor reads only the state <i class="v">z</i> and is trained to imitate the slow actor. It chooses the second and third actions inside the lookahead. Earlier, those actions came from the main actor fed with readings reconstructed from the predicted state. The actor had never seen such inputs, and the lookahead then overrated poor actions on 73% of tested Hopper states. The mirror removes that step.</p>
+
+<p>The current design also adds a small penalty on the distance between the trained actor and the slow actor. It limits how far one update can move a working policy.</p>
+
+<p>Evidence. In an earlier version, removing the lookahead reduced Humanoid from 8,711 to 3,160 and left Walker unchanged. That removal also switched off a curiosity term, so the size of the effect is uncertain. The mirror actor and the penalty are part of the five later versions of Section 5.4 and have not been tested alone.</p>
+
+<h3>4.5 Exploration: only while collecting, and always marked</h3>
+
+<p>Exploration must give the value new experience without distorting it. Two rules follow. Novelty is never added to the reward, so the critics and the actor learn the task reward only. Every deliberate exploratory move is marked in the record, so the target stops in front of it (Table 4).</p>
+
+<p>The parallel simulators share the work in three groups.</p>
+
+<table class="keep">
+<tr><th style="width:18%">Share of simulators</th><th style="width:40%">Behavior</th><th>Purpose</th></tr>
+<tr><td>Half</td><td>Policy plus noise that persists. Persistence ranges from 1 to 16 steps across simulators.</td><td>Sustained deviations move a body further than noise redrawn at every step.</td></tr>
+<tr><td>A quarter</td><td>Policy plus one fifth of the noise.</td><td>Long stretches close to the policy, where <i class="v">c</i> stays high.</td></tr>
+<tr><td>A quarter</td><td>Policy first. Then a few joints, most often one or two, are held at a fixed command for 12 to 24 steps while the other joints keep following the policy.</td><td>Reaching states the policy actively steers away from.</td></tr>
+</table>
+<div class="cap">Table 5. Division of data collection in the current design. The versions in Table 6 used only the first behavior.</div>
+
+<p>The third behavior comes from a measurement on a humanoid that had learned to grasp an apple and slide it toward a bowl. We tried six ways of adding noise to its actions. None moved the apple by more than 0.3 cm, because the policy senses the deviation and corrects it. Holding a few joints removes them from that feedback while the remaining joints keep the grip. Without any further training, the share of episodes that lifted the apple above 8 cm rose from 0% to 14.8%.</p>
+
+<p>Which joints to hold is chosen among four random candidates. The preferred candidate leads to the least familiar predicted readings, measured by random network distillation. Candidates that the critics and the two model copies expect to lose clear value are rejected.</p>
+
+<h3>4.6 Slow copies of everything the policy reads</h3>
+
+<p>The deployed policy is the slow encoder followed by the slow actor. Each follows its trained network by about 0.5% per update. Two diagnoses on saved policies showed that this was not enough (Section 5.3). The input scaling that normalizes the readings was updated at once while the networks moved slowly. One violent fall could shift the scaling by half and change what the slow policy sees. The current design gives the scaling a slow copy at the same rate and clips readings beyond 8 standard deviations before they enter the statistics.</p>
+
+<h2>5. Results</h2>
+
+<h3>5.1 One group of settings across six tasks</h3>
+
+<p>Table 6 compares two versions of our algorithm with two published methods. The one-step version sets <i class="v">c</i> to 0 everywhere. The λ-return version uses the target of Section 4.3. Both use the history encoder, two critics with 4 critic updates per actor update, the lookahead and persistent noise.</p>
+
+<table class="keep">
+<tr><th style="width:36%">Task and budget</th><th class="n">PPO</th><th class="n">SimBaV2</th><th class="n">Ours, one-step</th><th class="n">Ours, λ-return</th></tr>
+<tr><td>Walker with hidden velocities, 300,000 steps</td><td class="n">800</td><td class="n">438</td><td class="n">1,345</td><td class="n best">2,797</td></tr>
+<tr><td>Hopper paid every 50 steps, 300,000 steps</td><td class="n">441</td><td class="n">1,336</td><td class="n">1,600</td><td class="n best">2,266</td></tr>
+<tr><td>Cartpole with sparse reward, 300,000 steps</td><td class="n">5</td><td class="n">0</td><td class="n best">696</td><td class="n">not run</td></tr>
+<tr><td>Humanoid walking, 500,000 steps</td><td class="n">1</td><td class="n">436</td><td class="n best">468</td><td class="n">not run</td></tr>
+<tr><td>Door opening, 2 million steps, success</td><td class="n">97%</td><td class="n">47%</td><td class="n best">100%</td><td class="n">not run</td></tr>
+<tr><td>Cube stacking, 2 million steps, success</td><td class="n">0%</td><td class="n">0%</td><td class="n best">100%</td><td class="n">not run</td></tr>
+</table>
+<div class="cap">Table 6. Final score, averaged over 3 training runs, or 2 runs for the PPO and SimBaV2 manipulation rows and for our cube stacking row. Scores are the mean return of 16 test episodes after dropping the best and worst quarter. Higher is better. PPO is Proximal Policy Optimization. Later λ-return results for the last four rows are in Section 5.4.</div>
+
+<p>The one-step version is the first configuration in this project that solves both manipulation tasks, and it leads or matches the published methods on every task. Three cautions apply. The published methods see only the current reading and use no persistent noise, so part of the gap is the history input. Their Door runs used an earlier simulator wrapper with a fault at episode resets. An older version of our own code scored 4,312 on Walker, which the rewrite has not yet recovered.</p>
+
+<h3>5.2 The update rate mattered more than the number of steps in the target</h3>
+
+<p>We expected sparse and delayed rewards to require multi-step targets. They did not. With the one-step target and four times as many updates, sparse Cartpole rose from 307 to 754 in all three runs, and Hopper rose from 387 to 1,581. One-step learning was slow, not broken.</p>
+
+<p>The number of steps matters on Walker, where the λ-return version doubles the score with an average reach of only 3 to 5 steps. So short a reach suggests the gain comes from valuing the noisy behavior that actually runs, more than from carrying reward over long delays.</p>
+
+<h3>5.3 A lost skill has different causes in different runs</h3>
+
+<p>Several runs learned a gait and lost it in the last part of training. For two of them we exchanged the actor, the encoder and the input scaling between the best earlier checkpoint and the final checkpoint, and tested each combination on the same 32 new episodes.</p>
+
+<table class="keep">
+<tr><th>Parts taken from the earlier checkpoint</th><th class="n">Hopper, one-step</th><th class="n">Walker, λ-return</th></tr>
+<tr><td>All</td><td class="n">3,200</td><td class="n">3,260</td></tr>
+<tr><td>None, the final policy</td><td class="n">378</td><td class="n">230</td></tr>
+<tr><td>Actor only</td><td class="n best">3,218</td><td class="n">816</td></tr>
+<tr><td>Encoder and input scaling only</td><td class="n">362</td><td class="n best">4,428</td></tr>
+</table>
+<div class="cap">Table 7. Restoring one part recovers the skill, and the part differs between the two runs. Scores as in Table 6, on 32 episodes.</div>
+
+<p>On Hopper the actor had moved. On Walker the final actor was the best one tested, and what it reads had moved. The Walker result led to the slow input scaling of Section 4.6. The Hopper result led to the mirror actor and the penalty of Section 4.4. These changes do not yet prevent the losses. In the most recent version the three Walker runs reached best scores of 2,351, 2,329 and 1,791 and ended at 1,394, 1,638 and 874 (Section 5.4).</p>
+
+<h3>5.4 Results since the first draft</h3>
+
+<p>Five later versions were run after the first draft of this report. All of them use the λ-return and the full design of Section 4. The first of the five adds nothing else. The fifth is called the latest version below, and it adds four changes. The ceiling of <i class="v">c</i>, fixed at 0.92 in Table 4, now varies between 0.90 and 0.965 and is higher where the two critics disagree. Inside a marked exploratory move the target continues when the recording did better than the critics expected, and stops otherwise. The actor is pulled toward recorded actions that did better than expected. The actor's optimizer keeps a running average of the actor and pulls the trained actor back toward it. This averaged actor takes the place of the slow actor of Section 4.4 as the policy that defines the target and is tested. The four additions were tested only together.</p>
+
+<p>The control for the λ-return has finished on one task. It belongs to the first of the five later versions, draws exactly the same chunks and sets every weight <i class="v">c</i> to 0. On sparse Cartpole it scored 499, against 734 with the weights of Table 4, and it was lower in all three runs. Within this version the Cartpole gain comes from following the recording, not from how the batch is drawn. The control was stopped before its Walker and Hopper runs finished, so the gains on those two tasks still lack it.</p>
+
+<table class="keep">
+<tr><th style="width:40%">Task and budget</th><th class="n">One-step</th><th class="n">λ-return, earlier versions</th><th class="n">Latest version</th></tr>
+<tr><td>Walker with hidden velocities, 300,000 steps</td><td class="n">1,345</td><td class="n best">2,797</td><td class="n">1,302</td></tr>
+<tr><td>Hopper paid every 50 steps, 300,000 steps</td><td class="n">1,600</td><td class="n best">2,266</td><td class="n">2,163 (2 runs)</td></tr>
+<tr><td>Cartpole with sparse reward, 300,000 steps</td><td class="n">696</td><td class="n">734</td><td class="n best">826 (2 runs)</td></tr>
+<tr><td>Humanoid walking, 500,000 steps</td><td class="n">468</td><td class="n best">586</td><td class="n">444 (1 run)</td></tr>
+</table>
+<div class="cap">Table 8. Final score of the latest version against the earlier ones, averaged over 3 runs unless stated. The first two Walker and Hopper numbers repeat Table 6. The Cartpole and Humanoid walking numbers in the middle column come from the first of the five later versions.</div>
+
+<p>Against the earlier λ-return versions the latest version did not improve overall. Cartpole rose from 734 to 826 and Walker fell from 2,797 to 1,302. The Walker average of 2,797 came from runs at 218, 2,155 and 6,017, so one run carries much of it. The difference covers every change made across the five versions, not only the four additions. One comparison isolates the averaged actor, with one run per task. Without it the latest version scored 3,033 on Walker, 354 on Hopper, 299 on Cartpole and 347 on Humanoid walking. The averaged actor may cost Walker and help the other three tasks, and one run per task cannot settle it.</p>
+
+<p>The first runs of 2 million steps on the manipulation tasks have finished (Table 9). Four of the tasks are new to this report. In one a humanoid carries a box. In the other three a robot arm picks up a cube, pulls a cube toward itself with a tool, and pushes a T-shaped block into place.</p>
+
+<table class="keep">
+<tr><th style="width:38%">Task</th><th class="n">PPO</th><th class="n">SimBaV2</th><th class="n">Latest version</th></tr>
+<tr><td>Door opening</td><td class="n">97%</td><td class="n">47%</td><td class="n">97% (100% and 94%)</td></tr>
+<tr><td>Cube stacking</td><td class="n">0%</td><td class="n">0%</td><td class="n best">94%</td></tr>
+<tr><td>Humanoid places an apple in a bowl</td><td class="n">0%</td><td class="n">0%</td><td class="n best">100%</td></tr>
+<tr><td>Humanoid carries a box</td><td class="n">0%</td><td class="n">0%</td><td class="n best">94%</td></tr>
+<tr><td>Arm picks up a cube</td><td class="n">0%</td><td class="n">34%</td><td class="n best">88%</td></tr>
+<tr><td>Arm pulls a cube with a tool</td><td class="n">0%</td><td class="n">15%</td><td class="n best">94%</td></tr>
+<tr><td>Arm pushes a T-shaped block</td><td class="n">0%</td><td class="n">2%</td><td class="n best">75%</td></tr>
+</table>
+<div class="cap">Table 9. Test success of the final policy after 2 million steps. PPO and SimBaV2 are averaged over 2 or 3 runs. The latest version has two finished runs on the door and one on every other task. Its other runs are still going or stopped with a fault. The one-step version of Table 6 reached 100% on the door and on the cube.</div>
+
+<p>The runs that have not finished agree so far. A second apple run stands at 100% after 1.5 million steps, and a third reached 94% after 1 million steps before a simulator fault stopped it. A second cube run stood at 94% when it stopped after 750,000 steps. As in Table 6, the published methods see only the current reading and use no persistent noise, so part of the gap in Table 9 is the history input.</p>
+
+<p>Three readings follow. First, the λ-return keeps both the door and the cube, which the Retrace target did not (Table 1). Its predicted door returns ended at 1,797 and 1,865, below the limit of 2,000, where the one-step version ended at 2,089 and 2,145.</p>
+
+<p>Second, the apple is solved, but no single change can be credited. The first of the five later versions was run in three variants and stopped at 500,000 steps. Five of its apple runs had an evaluation at that step. Two placed the apple in more than half of the test episodes, 62% and 56%. One of the two used the λ-return and the other the one-step control, and neither used held joints. The other three runs held the apple for 56% to 76% of all steps and had not placed it. Runs settle into holding or into carrying. We do not know whether a holding run recovers later.</p>
+
+<p>Third, a task can be found very late. In the box run, test success and success during collection were both 0% at every evaluation through 1.25 million steps. Test success then rose to 69%, 94% and 94% at the last three evaluations. A run stopped at 1.25 million steps would have counted as a failure.</p>
+
+<h3>5.5 What is tested and what is not</h3>
+
+<table class="keep">
+<tr><th style="width:36%">Part</th><th>Status</th></tr>
+<tr><td>History encoder, direct input path, lookahead</td><td>Compared with and without in an earlier version. Not repeated in the current code.</td></tr>
+<tr><td>Two critics</td><td>Used in every run. No single-critic comparison.</td></tr>
+<tr><td>Higher update rate</td><td>Tested with 3 runs per setting on four tasks.</td></tr>
+<tr><td>λ-return with <i class="v">c</i> from action distance</td><td>Tested on Walker and Hopper with 3 runs each. The control with identical sampling finished on Cartpole only, 499 against 734.</td></tr>
+<tr><td>Cut at marked exploratory moves</td><td>Unit tested only. The latest version continues through a marked move when the recording did better than expected. That rule was tested only together with the other additions.</td></tr>
+<tr><td>Mirror actor, penalty, slow input scaling, 16-step history</td><td>Part of all five later versions. Never tested alone.</td></tr>
+<tr><td>Holding joints during collection</td><td>Measured on a saved policy without training. In training it was tested only together with other changes, and apple runs without it also succeeded.</td></tr>
+<tr><td>The four additions of the latest version</td><td>Tested only together. The averaged actor was also removed once, with one run per task.</td></tr>
+</table>
+<div class="cap">Table 10. Evidence behind each part.</div>
+
+<h2>6. How the parts work together</h2>
+
+<p>Sections 4 and 5 treat the parts one at a time. The results also show how the parts depend on each other, and this section puts that into one picture. Each part has one job, and two conditions hold for the loop as a whole. The parts form a loop in which each one limits the next. Each part holds a trade-off, and a fixed setting only chooses a point on it. A trade-off can be eased in two ways, by letting another part pay its cost or by a rule that decides case by case. In this section the learned state of Section 4.1 is called the representation.</p>
+
+<h3>6.1 Four parts and two conditions</h3>
+
+<p>Each of the four parts has one job, and each job showed itself through a failure (Table 11).</p>
+
+<table>
+<tr><th style="width:15%">Part</th><th style="width:36%">Its job</th><th>What we saw when the job was not done</th></tr>
+<tr><td>Representation</td><td>Hold what the outcome depends on.</td><td>Without the history, Walker fell from 4,158 to 1,248.</td></tr>
+<tr><td>Value</td><td>Describe what the policy that runs would earn.</td><td>Cube stacked in 0% with plain multi-step targets. Door return predicted at 3,171 with the Retrace target, where 2,000 is the limit.</td></tr>
+<tr><td>Policy</td><td>Follow the value.</td><td>The lookahead overrated poor actions on 73% of tested Hopper states, before a second actor chose the actions inside it.</td></tr>
+<tr><td>Exploration</td><td>Reach states the policy would not reach by itself.</td><td>Six kinds of added noise moved the apple by at most 0.3 cm.</td></tr>
+</table>
+<div class="cap">Table 11. The job of each part and what we measured when the job was not done.</div>
+
+<p>The four parts do not learn one after another. They learn at the same time, each from what the others currently produce, and this places two conditions on the loop as a whole.</p>
+
+<p>The first condition is speed. Every part improves only when it is updated, and an update costs computing time but no new interaction with the robot. A part that receives too few updates lags behind the data it could already have learned from, and every part that depends on it waits. This was the largest effect we measured. With the same code and the same number of collected steps, four times as many updates raised sparse Cartpole from 307 to 754 and Hopper from 387 to 1,581. Most of that gain remained when only the critics received the extra updates, at 696 and 1,600. The value was the part that was lagging.</p>
+
+<p>The second condition is stability. Because every part keeps changing, a skill that works now rests on parts that will be different a few thousand updates later. The policy was trained to act on the representation as it was, and the value was trained to judge the policy as it was. If one of them moves faster than the others can follow, the skill is lost even though nothing was learned wrongly. We saw this in two different places. On Hopper the final policy scored 378, and restoring only the earlier actor brought it back to 3,218. On Walker the final policy scored 230, and restoring only the earlier encoder and input scaling raised it to 4,428, with the final actor left in place.</p>
+
+<p>The two conditions pull against each other. More updates make every part faster, and they also make it move more under the parts that depend on it. This is why the design updates the critics more often than the actor, and why the robot runs on slowly updated copies of the networks and not on the networks being trained.</p>
+
+<h3>6.2 A loop in which each part limits the next</h3>
+
+<figure>
+<svg viewBox="0 0 720 372" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <marker id="a4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#1c2430"/></marker>
+  </defs>
+  <g fill="#f3f6f8" stroke="#1c2430" stroke-width="1">
+    <rect x="6" y="8" width="214" height="84" rx="5"/>
+    <rect x="500" y="8" width="214" height="84" rx="5"/>
+    <rect x="500" y="280" width="214" height="84" rx="5"/>
+    <rect x="6" y="280" width="214" height="84" rx="5"/>
+  </g>
+  <g font-size="12" font-weight="600" fill="#1c2430">
+    <text x="18" y="28">Exploration</text><text x="512" y="28">Representation</text><text x="512" y="300">Value</text><text x="18" y="300">Policy</text>
+  </g>
+  <g font-size="10" fill="#3c4756">
+    <text x="18" y="45">Collects the data: the slow actor</text><text x="18" y="59">plus exploratory moves</text>
+    <text x="512" y="45">Learned from the data</text><text x="512" y="59">by prediction</text>
+    <text x="512" y="317">Learned from the recorded rewards,</text><text x="512" y="331">reads the representation</text>
+    <text x="18" y="317">Climbs the value</text>
+  </g>
+  <g font-size="10" fill="#0d6b5f" font-weight="500">
+    <text x="18" y="80">New states against usable data</text>
+    <text x="512" y="80">Information against stability</text>
+    <text x="512" y="352">Reach against fidelity</text>
+    <text x="18" y="352">Speed against keeping a skill</text>
+  </g>
+  <!-- centre -->
+  <rect x="232" y="112" width="256" height="148" rx="5" fill="#e3f1ee" stroke="#0d6b5f"/>
+  <text x="244" y="132" font-size="12" font-weight="600" fill="#0d6b5f">One policy, met in three forms</text>
+  <g font-size="10" fill="#3c4756">
+    <text x="244" y="152">Collecting: the slow actor with exploration</text>
+    <text x="244" y="168">Valued: what the critic target describes</text>
+    <text x="244" y="184">Deployed: the slow actor alone</text>
+    <text x="244" y="208">Learning works while the three stay close.</text>
+    <text x="244" y="224">Exploration pulls the first away from</text>
+    <text x="244" y="238">the third, and the mark on exploratory</text>
+    <text x="244" y="252">actions tells the value where.</text>
+  </g>
+  <!-- loop arrows -->
+  <g stroke="#1c2430" stroke-width="1.3" fill="none" marker-end="url(#a4)">
+    <path d="M220,50 H498"/>
+    <path d="M660,92 V278"/>
+    <path d="M500,322 H222"/>
+    <path d="M60,280 V94"/>
+  </g>
+  <g font-size="9.5" fill="#3c4756">
+    <text x="360" y="42" text-anchor="middle">the representation can only encode what was recorded</text>
+    <text x="650" y="150" text-anchor="end">the value can only</text>
+    <text x="650" y="163" text-anchor="end">separate situations</text>
+    <text x="650" y="176" text-anchor="end">the representation separates</text>
+    <text x="360" y="314" text-anchor="middle">the policy can only climb what the value shows</text>
+    <text x="70" y="200">the data only cover</text>
+    <text x="70" y="213">what the policy and</text>
+    <text x="70" y="226">exploration reach</text>
+  </g>
+</svg>
+<div class="cap">Figure 3. The four parts as a loop. Each arrow names how one part limits the next. The green line in each box is the trade-off that part holds. Table 13 gives the value two rows, one for its target and one for its updates. The collected data also feed the value directly, through the recorded rewards.</div>
+</figure>
+
+<p>Figure 3 arranges the parts in the order in which they depend on each other. The policy can only climb what the value shows. The value can only judge actions that the data contain and that the representation tells apart. The data contain only what the policy and its exploration reach. No part can do better than what it receives, so the weakest part sets the score of the whole algorithm.</p>
+
+<p>The loop also shows why the parts must agree on one policy. Every run contains three policies. The collecting policy is the slow actor with exploration added. The valued policy is the one whose future reward the critic target describes. The deployed policy is the slow actor alone, the one we test. Learning works while the three stay close, and most failures we diagnosed can be read as a gap between two of them (Table 12). The table uses the predicted return, which is the critics' average estimate on a batch of stored experience.</p>
+
+<table>
+<tr><th style="width:33%">Gap</th><th style="width:30%">What goes wrong</th><th>Measured</th></tr>
+<tr><td>The value describes the collecting policy, not the deployed one.</td><td>Exploratory mistakes and lucky finds enter the value.</td><td>Cube stacked in 0% with plain multi-step targets. Door return predicted at 3,171 with the Retrace target, where 2,000 is the limit.</td></tr>
+<tr><td>The value describes a policy without noise, and the collecting policy runs with noise.</td><td>The policy settles on behavior that fails under its own noise.</td><td>Walker scored 1,345 with the one-step target and 2,797 with the λ-return. That the noise is the reason is our reading (Section 5.2), not a tested result.</td></tr>
+<tr><td>The collecting policy cannot move away from the deployed one.</td><td>No new states are reached, so the value has nothing new to learn.</td><td>Six kinds of added noise moved the apple by at most 0.3 cm.</td></tr>
+<tr><td>The deployed policy changes, and the value is still judged on stored data that contain the earlier successes.</td><td>A skill is lost and the value does not show it.</td><td>18 of the 105 runs that learned a task lost more than half of their best score. In 16 of them the predicted return did not fall.</td></tr>
+</table>
+<div class="cap">Table 12. Failures read as a gap between two of the three policies. In the last row the gap is between the deployed policy and the stored data. Its counts are explained in Section 6.5.</div>
+
+<p>The first and the third row pull in opposite directions. Exploration needs the collecting policy to differ from the deployed one. The value needs to know what the deployed policy would earn. This is the conflict between exploration and exploitation as it appears in this algorithm. The mark on exploratory actions is what lets both hold. The collecting policy may differ, and the target knows where.</p>
+
+<h3>6.3 Each part holds a trade-off</h3>
+
+<p>A trade-off is a pair of goals where a fixed setting buys more of one by giving up some of the other. Table 13 names the trade-off inside each part, what we measured at each end of it, and the change that eases it. For the value target the two goals are reach, defined in Section 4.3, and fidelity. Fidelity means that the target describes what the policy itself would earn.</p>
+
+<table>
+<tr><th style="width:17%">Part and its two goals</th><th style="width:21%">Too little of the first goal</th><th style="width:21%">Too little of the second goal</th><th style="width:20%">Change that eases it</th><th>What the change achieved</th></tr>
+<tr><td>Representation. Information against stability.</td><td>Without the history, Walker fell from 4,158 to 1,248.</td><td>The final Walker policy scored 230. With the earlier encoder and input scaling it scored 4,428.</td><td>The raw reading enters next to the representation, which is trained by prediction only. What the policy reads has slow copies.</td><td>Open. The three Walker runs of the latest version reached 2,351, 2,329 and 1,791 and ended at 1,394, 1,638 and 874.</td></tr>
+<tr><td>Value target. Reach against fidelity.</td><td>One-step target: Hopper 1,600 against 2,266 with the λ-return. Cartpole 499 in the control against 734.</td><td>Plain multi-step targets: cube stacked in 0%. Retrace target: door return predicted at 3,171, where 2,000 is the limit.</td><td>The weight <i class="v">c</i> follows the recording only while it behaves like the policy.</td><td>The gains in the first cell of this row. Door at 100% and 94% and cube at 94% in the latest version.</td></tr>
+<tr><td>Value updates. Progress per collected step against computing time.</td><td>One update per 8 collected steps: Cartpole 307, Hopper 387.</td><td>Four times the updates for every part: Cartpole 754, Hopper 1,581, at four times the computing by construction.</td><td>Extra updates go to the critics only, 4 per actor update in the one-step version.</td><td>Cartpole 696 and Hopper 1,600, close to the scores with four times the updates for every part.</td></tr>
+<tr><td>Actor. Speed against keeping a skill.</td><td>Not measured. A slower actor should learn later.</td><td>On Hopper the final policy scored 378, and 3,218 with the earlier actor.</td><td>A slowly changing actor is deployed, and the trained actor is pulled back toward it. In the latest version this is the averaged actor.</td><td>Open. With the averaged actor: Cartpole 835 and 818, Walker 1,302. Without it, one run each: Cartpole 299, Walker 3,033.</td></tr>
+<tr><td>Exploration. New states against usable data.</td><td>Six kinds of noise near the policy moved the apple by at most 0.3 cm.</td><td>Before exploratory moves were marked, a twitch after a placement made the value blame the placement, and the cube was stacked in 0%.</td><td>A few joints are held while the others follow the policy, and the move is marked.</td><td>The apple was lifted in 14.8% of episodes without training. In training the effect is not separated from other changes.</td></tr>
+</table>
+<div class="cap">Table 13. The trade-off inside each part, the measured cost at each end and the change that eases it. For the representation and the actor only one end was measured, and the conflict between their two goals is our reading. The numbers are from Sections 4 and 5.</div>
+
+<p>The changes in Table 13 ease a trade-off in two ways. In the first, another part pays the cost. The one-step target has perfect fidelity and the shortest reach, and frequent critic updates buy the reach back by repetition. In the second, a rule decides case by case where a setting used one number for every sample. The weight <i class="v">c</i> is high where the recording follows the policy and low where it does not. Joints are held only inside a move that is marked in the record.</p>
+
+<h3>6.4 Where a version sits between two tasks</h3>
+
+<p>For two goals, the Pareto frontier is the set of results in which one goal cannot be raised without lowering the other. Figure 4 draws it for the two manipulation tasks, which punish opposite errors of the value target. The door punishes a target that overrates a lucky find. The cube punishes a target that blames a placement for a later twitch.</p>
+
+<figure>
+<svg viewBox="0 0 720 330" xmlns="http://www.w3.org/2000/svg">
+  <!-- axes -->
+  <g stroke="#ccd3dc" stroke-width="0.8">
+    <line x1="70" y1="30" x2="350" y2="30"/><line x1="70" y1="92.5" x2="350" y2="92.5"/><line x1="70" y1="155" x2="350" y2="155"/><line x1="70" y1="217.5" x2="350" y2="217.5"/>
+    <line x1="140" y1="30" x2="140" y2="280"/><line x1="210" y1="30" x2="210" y2="280"/><line x1="280" y1="30" x2="280" y2="280"/><line x1="350" y1="30" x2="350" y2="280"/>
+  </g>
+  <g stroke="#1c2430" stroke-width="1"><line x1="70" y1="280" x2="350" y2="280"/><line x1="70" y1="30" x2="70" y2="280"/></g>
+  <g font-size="9.5" fill="#5b6675" text-anchor="middle">
+    <text x="70" y="295">0</text><text x="140" y="295">25</text><text x="210" y="295">50</text><text x="280" y="295">75</text><text x="350" y="295">100</text>
+  </g>
+  <g font-size="9.5" fill="#5b6675" text-anchor="end">
+    <text x="64" y="283">0</text><text x="64" y="221">25</text><text x="64" y="158">50</text><text x="64" y="96">75</text><text x="64" y="33">100</text>
+  </g>
+  <text x="210" y="316" font-size="10.5" fill="#1c2430" text-anchor="middle">Door opened, % of test episodes</text>
+  <text x="22" y="155" font-size="10.5" fill="#1c2430" text-anchor="middle" transform="rotate(-90 22 155)">Cube stacked, % of test episodes</text>
+  <!-- earlier frontier -->
+  <path d="M81.8,61.3 L87.6,222.8 L350,280" fill="none" stroke="#5b6675" stroke-width="1.3" stroke-dasharray="5 4"/>
+  <!-- published methods: squares -->
+  <g fill="#8a94a3" stroke="#ffffff" stroke-width="1.5">
+    <rect x="196.6" y="275" width="10" height="10"/>
+    <rect x="331.6" y="275" width="10" height="10"/>
+  </g>
+  <!-- our earlier versions: circles -->
+  <g fill="#1c2430" stroke="#ffffff" stroke-width="1.5">
+    <circle cx="350" cy="280" r="5.5"/>
+    <circle cx="87.6" cy="222.8" r="5.5"/>
+    <circle cx="70" cy="72.5" r="5.5"/>
+    <circle cx="81.8" cy="61.3" r="5.5"/>
+  </g>
+  <!-- one-step with frequent critic updates -->
+  <circle cx="350" cy="30" r="6.5" fill="#0d6b5f" stroke="#ffffff" stroke-width="1.5"/>
+  <!-- latest version, unfinished -->
+  <circle cx="341.3" cy="45" r="5.5" fill="#ffffff" stroke="#0d6b5f" stroke-width="2"/>
+  <g font-size="9.5" fill="#1c2430" stroke="#ffffff" stroke-width="3" paint-order="stroke" stroke-linejoin="round">
+    <text x="92" y="58">Retrace</text>
+    <text x="92" y="80">Intermediate</text>
+    <text x="98" y="219">Intermediate</text>
+    <text x="358" y="284">First version</text>
+    <text x="201.6" y="269" text-anchor="middle">SimBaV2</text>
+    <text x="330" y="264" text-anchor="end">PPO</text>
+    <text x="340" y="22" text-anchor="end">One-step, frequent critic updates</text>
+    <text x="330" y="52" text-anchor="end">Latest version</text>
+  </g>
+  <!-- legend and notes -->
+  <g font-size="10" fill="#3c4756">
+    <circle cx="398" cy="46" r="5" fill="#1c2430"/><text x="412" y="50">Our versions with other value targets</text>
+    <rect x="393" y="63" width="10" height="10" fill="#8a94a3"/><text x="412" y="72">Published methods</text>
+    <circle cx="398" cy="90" r="5.5" fill="#0d6b5f"/><text x="412" y="94">One-step target with frequent critic updates</text>
+    <circle cx="398" cy="112" r="4.5" fill="#ffffff" stroke="#0d6b5f" stroke-width="2"/><text x="412" y="116">Latest version with the λ-return</text>
+    <line x1="388" y1="134" x2="408" y2="134" stroke="#5b6675" stroke-width="1.3" stroke-dasharray="5 4"/><text x="412" y="138">Frontier of our earlier versions</text>
+  </g>
+  <g font-size="10" fill="#1c2430">
+    <text x="388" y="176">Along the dashed line, a version gains one task</text>
+    <text x="388" y="190">only by losing the other.</text>
+    <text x="388" y="216">The two green points lie beyond the line. The</text>
+    <text x="388" y="230">one-step target never follows the recording, and</text>
+    <text x="388" y="244">frequent critic updates pay for its short reach.</text>
+    <text x="388" y="258">The λ-return follows the recording only while it</text>
+    <text x="388" y="272">behaves like the policy.</text>
+  </g>
+</svg>
+<div class="cap">Figure 4. Door against cube for each version. Final success after 2 million steps, from Tables 1 and 6. The open point is the latest version in Table 9, with two finished door runs and one finished cube run. The versions differ in more than the value target, and the earlier door runs used a simulator wrapper with a fault (Section 1).</div>
+</figure>
+
+<p>Earlier versions solved one task and failed the other. The one-step target with frequent critic updates solves both, and so does the latest version with the λ-return. The figure does not show the λ-return beating the one-step target on these two tasks. Its measured gains are on Walker, Hopper and Cartpole.</p>
+
+<p>The frontier of the whole algorithm is built from the frontiers of its parts. Because the parts form a loop, a task shows the trade-off of whichever part is weakest on that task. The door and the cube showed the value target. The apple showed exploration. Walker shows the stability of what the policy reads. Easing one part's trade-off therefore raises the score only on tasks where that part was the limit.</p>
+
+<h3>6.5 The part that limits learning changes during a run</h3>
+
+<p>The runs suggest three phases, each limited by a different part. To count them we sorted all 145 finished runs of the current code on four tasks. A run learned the task if its score reached a quarter of the best score any run reached on that task. A run lost the skill if its final score was below half of its own best score. The runs come from 18 versions, including early weak ones, so the counts describe the project and not one version.</p>
+
+<figure>
+<svg viewBox="0 0 720 168" xmlns="http://www.w3.org/2000/svg">
+  <g font-size="10.5" fill="#1c2430">
+    <text x="6" y="48">Walker, 35 runs</text>
+    <text x="6" y="80">Hopper, 36 runs</text>
+    <text x="6" y="112">Cartpole, 41 runs</text>
+    <text x="6" y="144">Humanoid walking, 33 runs</text>
+  </g>
+  <!-- legend -->
+  <g font-size="10" fill="#3c4756">
+    <rect x="160" y="6" width="12" height="12" rx="2" fill="#aab3bf"/><text x="177" y="16">Never learned</text>
+    <rect x="270" y="6" width="12" height="12" rx="2" fill="#0d6b5f"/><text x="287" y="16">Learned and kept</text>
+    <rect x="396" y="6" width="12" height="12" rx="2" fill="#c2571a"/><text x="413" y="16">Learned and lost</text>
+  </g>
+  <!-- bars: 540 px wide from x=160 -->
+  <g>
+    <rect x="160" y="34" width="152.3" height="20" rx="2" fill="#aab3bf"/><rect x="314.3" y="34" width="306.6" height="20" rx="2" fill="#0d6b5f"/><rect x="622.9" y="34" width="77.1" height="20" rx="2" fill="#c2571a"/>
+    <rect x="160" y="66" width="133" height="20" rx="2" fill="#aab3bf"/><rect x="295" y="66" width="223" height="20" rx="2" fill="#0d6b5f"/><rect x="520" y="66" width="180" height="20" rx="2" fill="#c2571a"/>
+    <rect x="160" y="98" width="103.4" height="20" rx="2" fill="#aab3bf"/><rect x="265.4" y="98" width="434.6" height="20" rx="2" fill="#0d6b5f"/>
+    <rect x="160" y="130" width="210.7" height="20" rx="2" fill="#aab3bf"/><rect x="372.7" y="130" width="308.9" height="20" rx="2" fill="#0d6b5f"/><rect x="683.6" y="130" width="16.4" height="20" rx="2" fill="#c2571a"/>
+  </g>
+  <g font-size="10" font-weight="600" text-anchor="middle">
+    <text x="236" y="48" fill="#1c2430">10</text><text x="467.6" y="48" fill="#ffffff">20</text><text x="661.4" y="48" fill="#ffffff">5</text>
+    <text x="226.5" y="80" fill="#1c2430">9</text><text x="406.5" y="80" fill="#ffffff">15</text><text x="610" y="80" fill="#ffffff">12</text>
+    <text x="211.7" y="112" fill="#1c2430">8</text><text x="482.7" y="112" fill="#ffffff">33</text>
+    <text x="265.3" y="144" fill="#1c2430">13</text><text x="527.1" y="144" fill="#ffffff">19</text><text x="691.8" y="144" fill="#ffffff">1</text>
+  </g>
+</svg>
+<div class="cap">Figure 5. What happened in the 145 finished runs. Of all runs, 40 never learned the task, 87 learned and kept it, and 18 learned and lost it.</div>
+</figure>
+
+<table>
+<tr><th style="width:13%">Phase</th><th style="width:20%">Sign in the learning curve</th><th style="width:22%">Part that limits it</th><th>Evidence</th></tr>
+<tr><td>Find</td><td>The score stays near its starting level.</td><td>Not established. Exploration on the apple and the door. In the early versions, too few critic updates.</td><td>40 of 145 runs never learned. On Humanoid walking 13 of 33 never did, and the others reached a quarter of the best score only after a median of 78% of the budget. In earlier door runs the first evaluation above 50% success came anywhere between 250,000 and 1.75 million steps. In the box run of the latest version, success was 0% through 1.25 million steps and 94% at the end.</td></tr>
+<tr><td>Learn</td><td>The score rises.</td><td>The value. The data show a success first, then the value, then the deployed policy.</td><td>Four times the updates raised Cartpole from 307 to 754. In one door run of the latest version the collecting policy succeeded in 2% and then 9% of episodes at two evaluations, while the deployed policy stayed at 0% and 6%. One evaluation later the deployed policy reached 81%.</td></tr>
+<tr><td>Keep</td><td>The score falls after a peak.</td><td>The actor and the stability of what it reads. The value does not report the loss.</td><td>18 of the 105 runs that learned then lost the skill, 12 of them on Hopper. In 16 of the 18 the predicted return at the end was as high as at the peak or higher.</td></tr>
+</table>
+<div class="cap">Table 14. The three phases of a run and the part that limits each.</div>
+
+<p>The three phases call for different remedies, and a final score mixes them. A run that never started and a run that learned and lost can end with the same score. The Keep row also explains why a lost skill is hard to prevent. The critics are trained on stored experience, which still contains the successful episodes, so their estimate stays high while the deployed policy fails.</p>
+
+<h3>6.6 How to make it better</h3>
+
+<p>Table 15 turns the picture into next steps, ordered by how much the evidence supports each. None of them has been run.</p>
+
+<table>
+<tr><th style="width:24%">Limit</th><th style="width:30%">Evidence</th><th>Next step</th></tr>
+<tr><td>Skills are lost, and the value does not report it.</td><td>18 of the 105 runs that learned a task. In 16 of them the predicted return did not fall.</td><td>During training, compare the predicted return with the return actually obtained in the quarter of simulators that run with little noise (Table 5). Let a growing gap slow the actor, in place of a fixed rate for the slow copy.</td></tr>
+<tr><td>Recent additions were tested only together.</td><td>Walker fell from 2,797 to 1,302 across the five later versions.</td><td>Add each change alone to the λ-return version of Section 5.1, starting with the averaged actor, with at least 5 runs on Walker and Hopper.</td></tr>
+<tr><td>Many runs never start.</td><td>40 of 145 runs. The apple ends in holding or in carrying.</td><td>Judge the Find phase by the step at which a run first reaches a quarter of the best score, not by the final score. Test held joints alone on the apple and on Humanoid walking.</td></tr>
+<tr><td>The latest rule inside marked moves is one-sided.</td><td>A target that counts only good surprises can run high. Retrace predicted 3,171 on the door, where 2,000 is the limit.</td><td>On the door, compare the predicted with the obtained return under this rule and under the plain cut of Table 4.</td></tr>
+<tr><td>The control for the λ-return covers one task.</td><td>Cartpole only, 499 against 734.</td><td>Finish the control on Walker and Hopper.</td></tr>
+<tr><td>Every task so far shaped the design.</td><td>All six tasks of Table 6 were used while the design was changed.</td><td>Freeze the settings, then run tasks that were held out.</td></tr>
+</table>
+<div class="cap">Table 15. Next steps that follow from Sections 6.2 to 6.5.</div>
+
+<h2>7. Takeaways</h2>
+
+<p>The starting claim holds and is incomplete. A representation that holds what the outcome depends on and a value that is fair to each action are both necessary. The policy and exploration each have a job of their own, and two conditions, speed and stability, apply to all four parts. Table 16 gives the finding for each.</p>
+
+<table class="keep">
+<tr><th style="width:15%">Part or condition</th><th style="width:40%">What the results show</th><th>Evidence</th></tr>
+<tr><td>Representation</td><td>The representation must hold what the outcome depends on, and the raw reading must stay available next to it.</td><td>Without the history, Walker fell from 4,158 to 1,248. Without the direct input, Humanoid fell from 7,109 to 904. Both in an earlier version.</td></tr>
+<tr><td>Value</td><td>The value must describe the policy that runs. The target follows the recording only while the recording behaves like the policy.</td><td>With the one-step target, door and cube are both at 100%, where every earlier version failed one of them. In one version the λ-return raised the Walker average from 1,345 to 2,797. The latest version did not keep that gain.</td></tr>
+<tr><td>Policy</td><td>The policy must follow the value on the inputs it actually receives.</td><td>Fed inputs it had never seen, the actor inside the lookahead led it to overrate poor actions on 73% of tested Hopper states. The second actor that replaced it has not been tested alone.</td></tr>
+<tr><td>Exploration</td><td>A trained policy corrects added noise. Holding some joints reached new states on a saved policy. In training, runs without held joints also placed the apple, so the need for it is not shown.</td><td>Six kinds of added noise moved the apple by at most 0.3 cm. Holding a few joints lifted it in 14.8% of episodes, up from 0%, without training.</td></tr>
+<tr><td>Speed</td><td>Every part needs enough updates, and the value needed them most.</td><td>Four times as many updates raised sparse Cartpole from 307 to 754 and Hopper from 387 to 1,581, both with the one-step target.</td></tr>
+<tr><td>Stability</td><td>What a part has learned must not be undone while the others change. The actor can move away from a working skill, and so can what the actor reads.</td><td>On Hopper the final policy scored 378, and 3,218 with the earlier actor alone. On Walker the final policy scored 230, and 4,428 with the earlier encoder and input scaling.</td></tr>
+</table>
+<div class="cap">Table 16. What the results show for each of the four parts and the two conditions.</div>
+
+<p>For the value, the policy it describes matters more than how far it looks. Door needs an exploratory fumble ignored. Walker needs the policy's own noise counted. These look like opposite demands on the number of steps in the target. They are one demand on <i class="v">c</i>: follow the recording while it behaves like the policy.</p>
+
+<p>The parts are not independent. They form a loop in which each limits the next, and the policy that collects, the policy that is valued and the policy that is deployed must stay close (Section 6). The largest gain came from giving the critics more updates. Further gains came from a rule that decides, for each recorded step, how far the target follows the recording.</p>
+
+<p>Three questions are open. The policy, exploration and stability rows of Table 16 are diagnoses. The changes they led to were tested only together with other changes, and Walker still loses part of its gait. The apple is now placed in the bowl, and we do not know which change achieved it. All tasks so far shaped the design, so the claim of generality still needs tasks held out until the settings are frozen.</p>
+
+</body>
+</html>

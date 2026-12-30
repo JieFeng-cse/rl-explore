@@ -1,0 +1,10 @@
+[PASS] test_policy_follow_scan
+[PASS] test_td_retrace_exact_properties (zero-mean bias=0.01159)
+[PASS] test_eval_parity_and_zero_grad_isolation (max_diff=0.00e+00)
+Lambda agrees with forward accumulation on 1,600 starts
+Lambda target before exploratory failure -8.810999870300293
+Contribution of a unit payout at step 50 with c=.92 at every step 0.010273728277889114
+Terminal success and grasp as logged (array([ True]), array([False]))
+Door action 201 reward -0.2886645197868347
+Door action 401 reward -0.287964403629303
+Door truncations [200, 400]
