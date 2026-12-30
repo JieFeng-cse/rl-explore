@@ -404,6 +404,10 @@ class SimBaV2SACConfig:
     obs_clip: float = 10.0
     eval_episodes: int = 16
     use_cuda_graph: bool = True
+    use_history: bool = False
+    history_len: int = 16
+    use_ar1_noise: bool = False
+    delta_clip: float = 5.0
 
 
 def make_simbav2_sac_scale_config(scale: str = "1M", algo_name: Optional[str] = None) -> SimBaV2SACConfig:
@@ -584,6 +588,91 @@ class GPUReplayBuffer:
         return torch.minimum((u * self.size_f64_gpu).long(), self.max_idx_gpu)
 
 
+class GPUHistoryReplayBuffer:
+    """Episode-boundary-exact GPU per-env trajectory buffer for `SimBaV2-SAC-Hist16` (`[norm_o_t, norm_d_{t-W+1:t}, a_{t-W+1:t-1}]`)."""
+
+    def __init__(self, num_envs: int, cap_per_env: int, obs_dim: int, act_dim: int, history_len: int, device: torch.device):
+        self.N = int(num_envs)
+        self.C = int(cap_per_env)
+        self.W = int(history_len)
+        self.obs_dim = int(obs_dim)
+        self.act_dim = int(act_dim)
+        self.device = device
+        self.obs = torch.zeros((self.N, self.C, self.obs_dim), dtype=torch.float32, device=device)
+        self.next_obs = torch.zeros((self.N, self.C, self.obs_dim), dtype=torch.float32, device=device)
+        self.act = torch.zeros((self.N, self.C, self.act_dim), dtype=torch.float32, device=device)
+        self.rew = torch.zeros((self.N, self.C), dtype=torch.float32, device=device)
+        self.term = torch.zeros((self.N, self.C), dtype=torch.float32, device=device)
+        self.ep_start = torch.zeros((self.N, self.C), dtype=torch.long, device=device)
+        self.cur_ep_start = np.zeros((self.N,), dtype=np.int64)
+        self.ptr = 0
+        self.ptr_f64_gpu = torch.ones((), dtype=torch.float64, device=device)
+        self.max_ptr_gpu = torch.zeros((), dtype=torch.long, device=device)
+        self.offs_w = torch.arange(-(self.W - 1), 1, dtype=torch.long, device=device)      # [W]: -(W-1) .. 0
+        self.offs_wm1 = torch.arange(-(self.W - 1), 0, dtype=torch.long, device=device)    # [W-1]: -(W-1) .. -1
+
+    @torch.no_grad()
+    def add_step(
+        self,
+        obs_np: np.ndarray,
+        act_np: np.ndarray,
+        rew_np: np.ndarray,
+        nobs_np: np.ndarray,
+        term_np: np.ndarray,
+        done_np: np.ndarray,
+    ) -> None:
+        t = self.ptr
+        self.obs[:, t].copy_(torch.as_tensor(obs_np, dtype=torch.float32, device=self.device))
+        self.act[:, t].copy_(torch.as_tensor(act_np, dtype=torch.float32, device=self.device))
+        self.rew[:, t].copy_(torch.as_tensor(rew_np, dtype=torch.float32, device=self.device))
+        self.next_obs[:, t].copy_(torch.as_tensor(nobs_np, dtype=torch.float32, device=self.device))
+        self.term[:, t].copy_(torch.as_tensor(term_np, dtype=torch.float32, device=self.device))
+        self.ep_start[:, t].copy_(torch.as_tensor(self.cur_ep_start, dtype=torch.long, device=self.device))
+        for e in range(self.N):
+            if done_np[e]:
+                self.cur_ep_start[e] = t + 1
+        self.ptr += 1
+        self.ptr_f64_gpu.fill_(float(self.ptr))
+        self.max_ptr_gpu.fill_(max(0, self.ptr - 1))
+
+    def sample_features(
+        self,
+        batch_size: int,
+        mean_gpu: torch.Tensor,
+        inv_std_gpu: torch.Tensor,
+        delta_inv_rms_gpu: torch.Tensor,
+        obs_clip: float,
+        delta_clip: float,
+    ) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+        e = torch.clamp((torch.rand((batch_size,), dtype=torch.float64, device=self.device) * float(self.N)).long(), 0, self.N - 1)
+        t = torch.minimum((torch.rand((batch_size,), dtype=torch.float64, device=self.device) * self.ptr_f64_gpu).long(), self.max_ptr_gpu)
+        es = self.ep_start[e, t][:, None]
+
+        q_obs = torch.maximum(t[:, None] + self.offs_w[None, :], es)
+        obs_w = self.obs[e[:, None], q_obs]  # [B, W, d_o]
+        raw_d_cur = obs_w[:, 1:] - obs_w[:, :-1]  # [B, W-1, d_o]; strictly 0 prior to ep_start!
+
+        q_act_raw = t[:, None] + self.offs_wm1[None, :]
+        valid_act = (q_act_raw >= es).unsqueeze(-1)
+        q_act = torch.clamp(q_act_raw, min=0)
+        act_prev = torch.where(valid_act, self.act[e[:, None], q_act], 0.0)  # [B, W-1, d_a]
+
+        o_cur = obs_w[:, -1]
+        nobs_cur = self.next_obs[e, t]
+        act_cur = self.act[e, t]
+        raw_d_next = torch.cat([raw_d_cur[:, 1:], (nobs_cur - o_cur).unsqueeze(1)], dim=1)
+        act_prev_next = torch.cat([act_prev[:, 1:], act_cur.unsqueeze(1)], dim=1)
+
+        no_cur = torch.clamp((o_cur - mean_gpu) * inv_std_gpu, -obs_clip, obs_clip)
+        no_next = torch.clamp((nobs_cur - mean_gpu) * inv_std_gpu, -obs_clip, obs_clip)
+        nd_cur = torch.clamp(raw_d_cur * delta_inv_rms_gpu, -delta_clip, delta_clip)
+        nd_next = torch.clamp(raw_d_next * delta_inv_rms_gpu, -delta_clip, delta_clip)
+
+        feat_cur = torch.cat([no_cur, nd_cur.reshape(batch_size, -1), act_prev.reshape(batch_size, -1)], dim=-1)
+        feat_next = torch.cat([no_next, nd_next.reshape(batch_size, -1), act_prev_next.reshape(batch_size, -1)], dim=-1)
+        return feat_cur, feat_next, act_cur, self.rew[e, t], self.term[e, t]
+
+
 class _CPUMarkovEvalWrapper(nn.Module):
     def __init__(self, actor: SimBaV2GaussianActor):
         super().__init__()
@@ -612,6 +701,58 @@ class SimBaV2SACEvalActor(EvalActor):
         norm_o = np.clip((np.asarray(obs, dtype=np.float32) - self.obs_mean) * self.obs_inv_std, -self.clip, self.clip)
         a_t = self.traced(torch.from_numpy(norm_o).unsqueeze(0))
         return np.clip(a_t.squeeze(0).numpy().astype(np.float32), -1.0, 1.0)
+
+
+class SimBaV2SACHistEvalActor(EvalActor):
+    """Reward-free, task-ID-free `W`-step causal history `EvalActor` for `SimBaV2-SAC-Hist16`."""
+
+    def __init__(
+        self,
+        actor: SimBaV2GaussianActor,
+        obs_rms: RunningMeanStd,
+        delta_sq_mean: np.ndarray,
+        obs_dim: int,
+        act_dim: int,
+        history_len: int,
+        delta_clip: float,
+    ):
+        self.W = int(history_len)
+        self.obs_dim = int(obs_dim)
+        self.act_dim = int(act_dim)
+        self.feat_dim = self.W * self.obs_dim + (self.W - 1) * self.act_dim
+        cpu_actor = copy.deepcopy(actor).to(torch.device("cpu")).eval()
+        wrapper = _CPUMarkovEvalWrapper(cpu_actor).eval()
+        with torch.no_grad():
+            self.traced = torch.jit.trace(wrapper, (torch.zeros((1, self.feat_dim), dtype=torch.float32),), check_trace=False)
+        self.obs_mean = obs_rms.mean.astype(np.float32).copy()
+        self.obs_inv_std = (1.0 / np.sqrt(obs_rms.var.astype(np.float32) + 1e-8)).copy()
+        self.delta_inv_rms = (1.0 / np.sqrt(np.asarray(delta_sq_mean, dtype=np.float32) + 1e-6)).copy()
+        self.obs_clip = float(obs_rms.clip)
+        self.delta_clip = float(delta_clip)
+        self._hist_obs: Optional[np.ndarray] = None
+        self._hist_act = np.zeros((self.W - 1, self.act_dim), dtype=np.float32)
+
+    def reset_episode(self) -> None:
+        self._hist_obs = None
+        self._hist_act.fill(0.0)
+
+    @torch.no_grad()
+    def act(self, obs: np.ndarray) -> np.ndarray:
+        o = np.asarray(obs, dtype=np.float32)
+        if self._hist_obs is None:
+            self._hist_obs = np.repeat(o[None, :], self.W, axis=0)
+        else:
+            self._hist_obs[:-1] = self._hist_obs[1:]
+            self._hist_obs[-1] = o
+        raw_d = self._hist_obs[1:] - self._hist_obs[:-1]
+        no_cur = np.clip((o - self.obs_mean) * self.obs_inv_std, -self.obs_clip, self.obs_clip)
+        nd_wm1 = np.clip(raw_d * self.delta_inv_rms[None, :], -self.delta_clip, self.delta_clip)
+        feat = np.concatenate([no_cur, nd_wm1.reshape(-1), self._hist_act.reshape(-1)], axis=0).astype(np.float32)
+        a_t = self.traced(torch.from_numpy(feat).unsqueeze(0))
+        act = np.clip(a_t.squeeze(0).numpy().astype(np.float32), -1.0, 1.0)
+        self._hist_act[:-1] = self._hist_act[1:]
+        self._hist_act[-1] = act
+        return act
 
 
 def train_simbav2_sac(
@@ -664,12 +805,38 @@ def train_simbav2_sac(
     )
 
     obs_rms = RunningMeanStd(shape=(obs_dim,), clip=cfg.obs_clip)
+    delta_sq_mean = np.ones((obs_dim,), dtype=np.float64)
+    delta_count = 1e-4
     mean_gpu = torch.zeros((obs_dim,), dtype=torch.float32, device=device)
     inv_std_gpu = torch.ones((obs_dim,), dtype=torch.float32, device=device)
+    delta_inv_rms_gpu = torch.ones((obs_dim,), dtype=torch.float32, device=device)
+
+    def update_delta_rms(d_batch: np.ndarray) -> None:
+        nonlocal delta_sq_mean, delta_count
+        if len(d_batch) == 0:
+            return
+        d_f = np.asarray(d_batch, dtype=np.float64)
+        b_n = float(d_f.shape[0])
+        b_sq = np.mean(d_f * d_f, axis=0)
+        tot = delta_count + b_n
+        delta_sq_mean = (delta_sq_mean * delta_count + b_sq * b_n) / tot
+        delta_count = tot
 
     def sync_rms_to_gpu() -> None:
         mean_gpu.copy_(torch.as_tensor(obs_rms.mean, dtype=torch.float32, device=device))
         inv_std_gpu.copy_(torch.rsqrt(torch.as_tensor(obs_rms.var, dtype=torch.float32, device=device) + 1e-8))
+        delta_inv_rms_gpu.copy_(torch.rsqrt(torch.as_tensor(delta_sq_mean, dtype=torch.float32, device=device) + 1e-6))
+
+    use_hist = bool(cfg.use_history)
+    W_hist = int(cfg.history_len)
+    feat_dim = (W_hist * obs_dim + (W_hist - 1) * act_dim) if use_hist else obs_dim
+
+    def _make_eval_actor() -> EvalActor:
+        if use_hist:
+            return SimBaV2SACHistEvalActor(
+                actor_ema, obs_rms, delta_sq_mean, obs_dim, act_dim, W_hist, cfg.delta_clip
+            )
+        return SimBaV2SACEvalActor(actor_ema, obs_rms, obs_dim)
 
     val_dist = ExactSymExpCategorical(
         num_bins=cfg.num_bins,
@@ -679,7 +846,7 @@ def train_simbav2_sac(
     ).to(device)
 
     actor = SimBaV2GaussianActor(
-        obs_dim=obs_dim,
+        obs_dim=feat_dim,
         act_dim=act_dim,
         hidden_dim=cfg.actor_hidden_dim,
         num_blocks=cfg.num_blocks,
@@ -692,7 +859,7 @@ def train_simbav2_sac(
         p.requires_grad_(False)
 
     critic = FusedTwinSimBaV2CategoricalCritic(
-        obs_dim=obs_dim,
+        obs_dim=feat_dim,
         act_dim=act_dim,
         hidden_dim=cfg.critic_hidden_dim,
         num_blocks=cfg.num_blocks,
@@ -730,7 +897,15 @@ def train_simbav2_sac(
     crit_tp_t = tuple(critic_target.parameters())
 
     buf_cap = max(min(int(cfg.buffer_capacity), budget_steps + num_envs * 4), cfg.batch_size * 4)
-    buffer = GPUReplayBuffer(capacity=buf_cap, obs_dim=obs_dim, act_dim=act_dim, device=device)
+    if use_hist:
+        cap_per_env = (budget_steps // num_envs) + 512
+        hist_buffer: Optional[GPUHistoryReplayBuffer] = GPUHistoryReplayBuffer(
+            num_envs, cap_per_env, obs_dim, act_dim, W_hist, device
+        )
+        buffer: Optional[GPUReplayBuffer] = None
+    else:
+        hist_buffer = None
+        buffer = GPUReplayBuffer(capacity=buf_cap, obs_dim=obs_dim, act_dim=act_dim, device=device)
 
     B = int(cfg.batch_size)
     idx05 = max(0, int(0.05 * (B - 1)))
@@ -741,12 +916,19 @@ def train_simbav2_sac(
 
     def run_learner_cycle() -> None:
         for step_i in range(grad_steps_per_cycle):
-            idx = buffer.sample_indices(B)
-            o = torch.clamp((buffer.obs[idx] - mean_gpu) * inv_std_gpu, -cfg.obs_clip, cfg.obs_clip)
-            no = torch.clamp((buffer.next_obs[idx] - mean_gpu) * inv_std_gpu, -cfg.obs_clip, cfg.obs_clip)
-            a = buffer.act[idx]
-            r = buffer.rew[idx]
-            d = buffer.term[idx]
+            if use_hist:
+                assert hist_buffer is not None
+                o, no, a, r, d = hist_buffer.sample_features(
+                    B, mean_gpu, inv_std_gpu, delta_inv_rms_gpu, cfg.obs_clip, cfg.delta_clip
+                )
+            else:
+                assert buffer is not None
+                idx = buffer.sample_indices(B)
+                o = torch.clamp((buffer.obs[idx] - mean_gpu) * inv_std_gpu, -cfg.obs_clip, cfg.obs_clip)
+                no = torch.clamp((buffer.next_obs[idx] - mean_gpu) * inv_std_gpu, -cfg.obs_clip, cfg.obs_clip)
+                a = buffer.act[idx]
+                r = buffer.rew[idx]
+                d = buffer.term[idx]
 
             with torch.no_grad():
                 na, nlp, _ = actor.sample(no)
@@ -856,7 +1038,7 @@ def train_simbav2_sac(
     t_start = time.perf_counter()
     checkpoints: List[Dict[str, Any]] = []
 
-    ev0 = evaluate_policy(task_id, SimBaV2SACEvalActor(actor_ema, obs_rms, obs_dim), num_episodes=cfg.eval_episodes)
+    ev0 = evaluate_policy(task_id, _make_eval_actor(), num_episodes=cfg.eval_episodes)
     ckpt0 = {"step": 0, "wall_time_sec": round(float(time.perf_counter() - t_start), 2), **ev0}
     checkpoints.append(ckpt0)
     if verbose:
@@ -878,27 +1060,78 @@ def train_simbav2_sac(
     done_buf = np.empty((num_envs,), dtype=bool)
     rms_staging: List[np.ndarray] = []
 
+    hist_obs_env = np.repeat(obs[:, None, :], W_hist, axis=1) if use_hist else np.empty((0,), dtype=np.float32)
+    hist_act_env = np.zeros((num_envs, max(0, W_hist - 1), act_dim), dtype=np.float32) if use_hist else np.empty((0,), dtype=np.float32)
+    ar_rng = np.random.default_rng(seed * 7919 + 41)
+    if num_envs > 1:
+        ar_taus = np.geomspace(1.0, 16.0, num_envs).astype(np.float32)[:, None]
+        ar_rhos = (1.0 - 1.0 / ar_taus).astype(np.float32)
+    else:
+        ar_rhos = np.array([[0.5]], dtype=np.float32)
+    ar_innov = np.sqrt(np.maximum(1.0 - ar_rhos * ar_rhos, 0.0)).astype(np.float32)
+    ar1_eps = ar_rng.standard_normal((num_envs, act_dim)).astype(np.float32)
+
     while env_steps < budget_steps:
         chunk_steps = min(int(cfg.collect_steps_per_env), (budget_steps - env_steps) // num_envs)
         for _ in range(chunk_steps):
+            if cfg.use_ar1_noise:
+                ar1_eps = ar_rhos * ar1_eps + ar_innov * ar_rng.standard_normal((num_envs, act_dim)).astype(np.float32)
             if env_steps < effective_warmup:
-                if batch_env is not None:
+                if cfg.use_ar1_noise:
+                    acts = np.tanh(1.15 * ar1_eps).astype(np.float32)
+                elif batch_env is not None:
                     acts = np.random.uniform(-1.0, 1.0, size=(num_envs, act_dim)).astype(np.float32)
                 else:
                     acts = np.stack([e.action_space.sample() for e in envs], axis=0).astype(np.float32)
             else:
                 with torch.no_grad():
-                    no_t = torch.clamp(
-                        (torch.as_tensor(obs, dtype=torch.float32, device=device) - mean_gpu) * inv_std_gpu,
-                        -cfg.obs_clip,
-                        cfg.obs_clip,
-                    )
-                    acts_t, _, _ = actor.sample(no_t)
+                    if use_hist:
+                        raw_d_t = torch.as_tensor(
+                            hist_obs_env[:, 1:] - hist_obs_env[:, :-1], dtype=torch.float32, device=device
+                        )
+                        no_cur_t = torch.clamp(
+                            (torch.as_tensor(hist_obs_env[:, -1], dtype=torch.float32, device=device) - mean_gpu)
+                            * inv_std_gpu,
+                            -cfg.obs_clip,
+                            cfg.obs_clip,
+                        )
+                        nd_t = torch.clamp(raw_d_t * delta_inv_rms_gpu, -cfg.delta_clip, cfg.delta_clip)
+                        ha_t = torch.as_tensor(hist_act_env, dtype=torch.float32, device=device)
+                        feat_t = torch.cat([no_cur_t, nd_t.reshape(num_envs, -1), ha_t.reshape(num_envs, -1)], dim=-1)
+                    else:
+                        feat_t = torch.clamp(
+                            (torch.as_tensor(obs, dtype=torch.float32, device=device) - mean_gpu) * inv_std_gpu,
+                            -cfg.obs_clip,
+                            cfg.obs_clip,
+                        )
+                    if cfg.use_ar1_noise:
+                        mu_t, lstd_t = actor(feat_t)
+                        ar1_t = torch.as_tensor(ar1_eps, dtype=torch.float32, device=device)
+                        acts_t = torch.tanh(mu_t + lstd_t.exp() * ar1_t)
+                    else:
+                        acts_t, _, _ = actor.sample(feat_t)
                     acts = acts_t.cpu().numpy().astype(np.float32)
 
             if batch_env is not None:
-                nobs_np, robs_np, rew_np, term_np, _ = batch_env.step(acts)
-                buffer.add_batch(obs, acts, rew_np, nobs_np, term_np)
+                nobs_np, robs_np, rew_np, term_np, done_np = batch_env.step(acts)
+                if use_hist:
+                    assert hist_buffer is not None
+                    hist_buffer.add_step(obs, acts, rew_np, nobs_np, term_np, done_np)
+                    d_valid = nobs_np[~done_np] - obs[~done_np]
+                    update_delta_rms(d_valid)
+                else:
+                    assert buffer is not None
+                    buffer.add_batch(obs, acts, rew_np, nobs_np, term_np)
+                if cfg.use_ar1_noise and np.any(done_np):
+                    ar1_eps[done_np] = ar_rng.standard_normal((int(np.sum(done_np)), act_dim)).astype(np.float32)
+                if use_hist:
+                    hist_act_env[:, :-1] = hist_act_env[:, 1:]
+                    hist_act_env[:, -1] = acts
+                    hist_obs_env[:, :-1] = hist_obs_env[:, 1:]
+                    hist_obs_env[:, -1] = robs_np
+                    for env_i in np.where(done_np)[0]:
+                        hist_obs_env[env_i] = robs_np[env_i][None, :]
+                        hist_act_env[env_i].fill(0.0)
                 obs = robs_np
                 obs_rms.update(robs_np)
                 sync_rms_to_gpu()
@@ -911,14 +1144,30 @@ def train_simbav2_sac(
                     done_buf[i] = bool(term or trunc)
                     rms_staging.append(no)
 
-                buffer.add_batch(obs, acts, rew_buf, next_obs_buf, term_buf)
-                obs = next_obs_buf.copy()
-
+                robs_l = next_obs_buf.copy()
                 for i, d_flag in enumerate(done_buf):
                     if d_flag:
                         ro, _ = envs[i].reset()
-                        obs[i] = ro
+                        robs_l[i] = ro
                         rms_staging.append(ro)
+                        if cfg.use_ar1_noise:
+                            ar1_eps[i] = ar_rng.standard_normal((act_dim,)).astype(np.float32)
+
+                if use_hist:
+                    assert hist_buffer is not None
+                    hist_buffer.add_step(obs, acts, rew_buf, next_obs_buf, term_buf, done_buf)
+                    update_delta_rms(next_obs_buf[~done_buf] - obs[~done_buf])
+                    hist_act_env[:, :-1] = hist_act_env[:, 1:]
+                    hist_act_env[:, -1] = acts
+                    hist_obs_env[:, :-1] = hist_obs_env[:, 1:]
+                    hist_obs_env[:, -1] = robs_l
+                    for env_i in np.where(done_buf)[0]:
+                        hist_obs_env[env_i] = robs_l[env_i][None, :]
+                        hist_act_env[env_i].fill(0.0)
+                else:
+                    assert buffer is not None
+                    buffer.add_batch(obs, acts, rew_buf, next_obs_buf, term_buf)
+                obs = robs_l
 
             env_steps += num_envs
 
@@ -952,7 +1201,7 @@ def train_simbav2_sac(
 
             t_ev = time.perf_counter()
             ev = evaluate_policy(
-                task_id, SimBaV2SACEvalActor(actor_ema, obs_rms, obs_dim), num_episodes=cfg.eval_episodes
+                task_id, _make_eval_actor(), num_episodes=cfg.eval_episodes
             )
             ev_sec = float(time.perf_counter() - t_ev)
             elapsed = float(time.perf_counter() - t_start)

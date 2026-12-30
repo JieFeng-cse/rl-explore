@@ -70,12 +70,31 @@ class StandardizedGPUBatchEnv:
                 "ms3_unitree_g1_transport_box": ("UnitreeG1TransportBox-v1", None),
                 "ms3_push_t": ("PushT-v1", "pd_ee_delta_pose"),
                 "ms3_pull_cube_tool": ("PullCubeTool-v1", "pd_ee_delta_pose"),
+                "ms3_lift_peg_upright": ("LiftPegUpright-v1", "pd_ee_delta_pose"),
+                "ms3_poke_cube": ("PokeCube-v1", "pd_ee_delta_pose"),
+                "ms3_rotate_valve": ("RotateValveLevel2-v1", None),
+                "ms3_allegro_rotate_cube": ("RotateSingleObjectInHandLevel1-v1", None),
             }
             eid, cm = ms_map[task_id]
+            # Monotonic PhysX 5.3.1 GPUMemoryConfig floors (>= max across all 11 ManiSkill3 _default_sim_config specs
+            # including UnitreeG1 2**22 contacts / 2**21 patches and AllegroHand 2**26 found_lost_pairs,
+            # preventing mid-run contact/patch/heap/collision-stack overflows at num_envs=256).
             kw_ms: Dict[str, Any] = {
                 "num_envs": self.num_envs,
                 "obs_mode": "state",
                 "sim_backend": "gpu",
+                "sim_config": {
+                    "gpu_memory_config": {
+                        "temp_buffer_capacity": 2**25,
+                        "max_rigid_contact_count": 2**22,
+                        "max_rigid_patch_count": 2**21,
+                        "heap_capacity": 2**27,
+                        "found_lost_pairs_capacity": 2**26,
+                        "found_lost_aggregate_pairs_capacity": 2**16,
+                        "total_aggregate_pairs_capacity": 2**16,
+                        "collision_stack_size": 2**27,
+                    }
+                },
             }
             if cm is not None:
                 kw_ms["control_mode"] = cm
@@ -90,8 +109,11 @@ class StandardizedGPUBatchEnv:
             self._device = self._venv.device
         else:
             fns = [(lambda r=i: make_external_or_suite_env(task_id, seed=self.base_seed + r * 997)) for i in range(self.num_envs)]
-            self._venv = gym.vector.AsyncVectorEnv(fns, context="forkserver")
-            self._venv.autoreset_mode = gym.vector.AutoresetMode.SAME_STEP
+            self._venv = gym.vector.AsyncVectorEnv(
+                fns,
+                context="forkserver",
+                autoreset_mode=gym.vector.AutoresetMode.SAME_STEP,
+            )
             self.single_observation_space = self._venv.single_observation_space
             self.single_action_space = self._venv.single_action_space
             self._device = None
@@ -99,6 +121,7 @@ class StandardizedGPUBatchEnv:
         self.obs_dim = int(self.single_observation_space.shape[0])
         self.act_dim = int(self.single_action_space.shape[0])
         self.autoreset_mode = gym.vector.AutoresetMode.SAME_STEP
+        self.last_infos: Dict[str, Any] = {}
 
     def reset(self, seed: Optional[Any] = None, options: Optional[dict] = None):
         if self.is_gpu_ms3:
@@ -124,6 +147,7 @@ class StandardizedGPUBatchEnv:
         if self.is_gpu_ms3:
             a_t = torch.as_tensor(a, dtype=torch.float32, device=self._device)
             robs_t, rew_t, term_t, trunc_t, infos = self._venv.step(a_t)
+            self.last_infos = infos if isinstance(infos, dict) else {}
             robs = robs_t.detach().cpu().numpy().astype(np.float32)
             rew = rew_t.detach().cpu().numpy().astype(np.float32).ravel()
             term_b = term_t.detach().cpu().numpy().astype(bool).ravel()
@@ -136,6 +160,7 @@ class StandardizedGPUBatchEnv:
             return nobs, robs, rew, term_b.astype(np.float32), done_b
         else:
             robs, rew, term_b, trunc_b, infos = self._venv.step(a)
+            self.last_infos = infos if isinstance(infos, dict) else {}
             robs = np.asarray(robs, dtype=np.float32)
             rew = np.asarray(rew, dtype=np.float32)
             term_b = np.asarray(term_b, dtype=bool)

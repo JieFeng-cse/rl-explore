@@ -224,12 +224,16 @@ def train_ppo(
     cfg: PPOConfig = PPOConfig(),
 ) -> Dict[str, Any]:
     """
-    Train PPO+GAE (`ppo_gae`, `ppo_hist8`, or `ppo_gae_2m`) on `task_id` for a single seed.
+    Train PPO+GAE (`ppo_gae`, `ppo_hist8`, `ppo_hist16`, or `ppo_gae_2m`) on `task_id` for a single seed.
     """
-    if algo_name not in ("ppo_gae", "ppo_hist8", "ppo_gae_2m"):
-        raise ValueError(f"Unsupported algo_name '{algo_name}'. Expected 'ppo_gae', 'ppo_hist8', or 'ppo_gae_2m'.")
+    if algo_name not in ("ppo_gae", "ppo_hist8", "ppo_hist16", "ppo_gae_2m"):
+        raise ValueError(
+            f"Unsupported algo_name '{algo_name}'. Expected 'ppo_gae', 'ppo_hist8', 'ppo_hist16', or 'ppo_gae_2m'."
+        )
 
-    use_history = algo_name == "ppo_hist8"
+    use_history = algo_name in ("ppo_hist8", "ppo_hist16")
+    if algo_name == "ppo_hist16" and cfg.history_len != 16:
+        cfg = dataclasses.replace(cfg, history_len=16)
     spec = TASK_SPECS[task_id]
     total_budget = int(budget_override) if budget_override is not None else (
         2_000_000 if algo_name == "ppo_gae_2m" else spec.budget_steps
@@ -626,8 +630,10 @@ def train_ppo(
 
 def _parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="PPO+GAE Continuous Control Baseline")
-    parser.add_argument("--algo", type=str, default="ppo_gae", choices=["ppo_gae", "ppo_hist8", "ppo_gae_2m"])
-    parser.add_argument("--task", type=str, required=True, choices=ALL_TASKS)
+    parser.add_argument(
+        "--algo", type=str, default="ppo_gae", choices=["ppo_gae", "ppo_hist8", "ppo_hist16", "ppo_gae_2m"]
+    )
+    parser.add_argument("--task", type=str, required=True)
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--device", type=str, default="cuda")
     parser.add_argument("--budget-steps", type=int, default=None)

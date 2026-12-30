@@ -69,6 +69,56 @@ DMC_HARD_DOG_EXTRA_TASKS = (
     "dmc_dog_trot",
 )
 
+PAPER_SETA_19_TASKS = (
+    "humanoid",
+    "dmc_humanoid_walk",
+    "dmc_humanoid_run",
+    "dmc_dog_run",
+    "walker2d_posonly",
+    "halfcheetah_latentphys",
+    "hopper_delayed50",
+    "dmc_cartpole_sparse",
+    "mw_drawer_open",
+    "mw_peg_insert",
+    "ms3_pick_cube",
+    "ms3_stack_cube",
+    "ms3_peg_insert_side",
+    "ms3_push_t",
+    "ms3_pull_cube_tool",
+    "ms3_unitree_g1_place_apple",
+    "ms3_unitree_g1_transport_box",
+    "adroit_hand_door",
+    "adroit_hand_pen",
+)
+
+PAPER_SETB_16_HELDOUT_TASKS = (
+    "hb_h1hand_walk",
+    "hb_h1hand_stair",
+    "hb_h1hand_balance_hard",
+    "hb_h1hand_door",
+    "ms3_lift_peg_upright",
+    "ms3_poke_cube",
+    "ms3_rotate_valve",
+    "ms3_allegro_rotate_cube",
+    "adroit_hand_hammer",
+    "adroit_hand_relocate",
+    "dmc_dog_trot",
+    "dmc_acrobot_swingup",
+    "dmc_finger_turn_hard",
+    "mw_assembly",
+    "mw_pick_place",
+    "ant_posonly_delayed20",
+)
+
+PAPER_4M_SCALING_6_TASKS = (
+    "ms3_unitree_g1_transport_box",
+    "ms3_peg_insert_side",
+    "ms3_push_t",
+    "hb_h1hand_door",
+    "adroit_hand_relocate",
+    "ms3_allegro_rotate_cube",
+)
+
 EXTERNAL_SPECS: Dict[str, TaskSpec] = {
     "ms3_pick_cube": TaskSpec(
         task_id="ms3_pick_cube",
@@ -230,6 +280,94 @@ EXTERNAL_SPECS: Dict[str, TaskSpec] = {
         eval_interval=100_000,
         max_episode_steps=1000,
     ),
+    "ms3_lift_peg_upright": TaskSpec(
+        task_id="ms3_lift_peg_upright",
+        regime="SetB_ManiSkill3_PhysX5_LiftPegUpright",
+        description="ManiSkill3 LiftPegUpright-v1 (NVIDIA PhysX 5 grasp + 90deg upright reorient + vertical balance, 32D / 7D, 50 steps/ep)",
+        budget_steps=2_000_000,
+        eval_interval=250_000,
+        max_episode_steps=50,
+    ),
+    "ms3_poke_cube": TaskSpec(
+        task_id="ms3_poke_cube",
+        regime="SetB_ManiSkill3_PhysX5_PokeCube",
+        description="ManiSkill3 PokeCube-v1 (NVIDIA PhysX 5 multi-stage peg-tool pickup + non-prehensile target poke, 54D / 7D, 50 steps/ep)",
+        budget_steps=2_000_000,
+        eval_interval=250_000,
+        max_episode_steps=50,
+    ),
+    "ms3_rotate_valve": TaskSpec(
+        task_id="ms3_rotate_valve",
+        regime="SetB_ManiSkill3_PhysX5_DClawValve",
+        description="ManiSkill3 RotateValveLevel2-v1 (9-DoF ROBEL D'Claw randomized 3-5 spoke rotary valve, 51D / 9D, 150 steps/ep)",
+        budget_steps=2_000_000,
+        eval_interval=250_000,
+        max_episode_steps=150,
+    ),
+    "ms3_allegro_rotate_cube": TaskSpec(
+        task_id="ms3_allegro_rotate_cube",
+        regime="SetB_ManiSkill3_PhysX5_AllegroTactile",
+        description="ManiSkill3 RotateSingleObjectInHandLevel1-v1 (16-DoF tactile Allegro Hand continuous in-hand 3D cube rotation, 105D / 16D, 300 steps/ep)",
+        budget_steps=2_000_000,
+        eval_interval=250_000,
+        max_episode_steps=300,
+    ),
+    "adroit_hand_hammer": TaskSpec(
+        task_id="adroit_hand_hammer",
+        regime="SetB_Dexterous_26DoF_Hammer",
+        description="Gymnasium-Robotics AdroitHandHammer-v1 (26-DoF Shadow Hand hammer grasp + nail drive, PR#220 sign fix, 46D / 26D, 200 steps/ep)",
+        budget_steps=2_000_000,
+        eval_interval=250_000,
+        max_episode_steps=200,
+    ),
+    "adroit_hand_relocate": TaskSpec(
+        task_id="adroit_hand_relocate",
+        regime="SetB_Dexterous_30DoF_Relocate",
+        description="Gymnasium-Robotics AdroitHandRelocate-v1 (30-DoF free-wrist Shadow Hand 3D ball relocate, PR#220 sign fix, 39D / 30D, 200 steps/ep)",
+        budget_steps=2_000_000,
+        eval_interval=250_000,
+        max_episode_steps=200,
+    ),
+    "dmc_acrobot_swingup": TaskSpec(
+        task_id="dmc_acrobot_swingup",
+        regime="SetB_DMCHard_Underactuated_Acrobot",
+        description="DMControl acrobot/swingup (1-actuator underactuated double-pendulum energy pumping, 6D / 1D, 1000 steps/ep)",
+        budget_steps=500_000,
+        eval_interval=25_000,
+        max_episode_steps=1000,
+    ),
+    "dmc_finger_turn_hard": TaskSpec(
+        task_id="dmc_finger_turn_hard",
+        regime="SetB_DMC_Contact_FingerTurnHard",
+        description="DMControl finger/turn_hard (non-prehensile spinner contact manipulation, 12D / 2D, 1000 steps/ep)",
+        budget_steps=500_000,
+        eval_interval=25_000,
+        max_episode_steps=1000,
+    ),
+    "mw_assembly": TaskSpec(
+        task_id="mw_assembly",
+        regime="SetB_MetaWorld_50Goal_Assembly",
+        description="Meta-World assembly-v3 across 50 randomized goal poses (multi-stage wrench grasp + precision peg lowering, 39D / 4D, 500 steps/ep)",
+        budget_steps=500_000,
+        eval_interval=25_000,
+        max_episode_steps=500,
+    ),
+    "mw_pick_place": TaskSpec(
+        task_id="mw_pick_place",
+        regime="SetB_MetaWorld_50Goal_PickPlace",
+        description="Meta-World pick-place-v3 across 50 randomized goal poses (3D grasp, lift & airborne target placement, 39D / 4D, 500 steps/ep)",
+        budget_steps=500_000,
+        eval_interval=25_000,
+        max_episode_steps=500,
+    ),
+    "ant_posonly_delayed20": TaskSpec(
+        task_id="ant_posonly_delayed20",
+        regime="SetB_Compound_POMDP_Delayed20_Ant",
+        description="Ant-v5 velocity-masked qpos[:15] ONLY (+noise) + 20-step bundled delayed reward (15D / 8D, 1000 steps/ep)",
+        budget_steps=500_000,
+        eval_interval=25_000,
+        max_episode_steps=1000,
+    ),
 }
 
 
@@ -261,11 +399,15 @@ class CanonicalExternalRoboticsWrapper(gym.Env):
         a = np.clip(np.asarray(action, dtype=np.float32), -1.0, 1.0)
         scaled = self._act_low + 0.5 * (a + 1.0) * (self._act_high - self._act_low)
         obs, r, terminated, truncated, info = self._env.step(scaled)
-        raw_succ = info.get("success", False)
-        step_succ = bool(np.asarray(raw_succ).item() > 0.5) if raw_succ is not None else False
-        if step_succ:
-            self._ep_succ = True
-        out_info = {"is_success": float(self._ep_succ), "step_success": float(step_succ)}
+        has_succ_key = isinstance(info, dict) and (("success" in info) or ("is_success" in info))
+        if has_succ_key:
+            raw_succ = info.get("success", info.get("is_success", False))
+            step_succ = bool(np.asarray(raw_succ).item() > 0.5) if raw_succ is not None else False
+            if step_succ:
+                self._ep_succ = True
+            out_info: Dict[str, Any] = {"is_success": float(self._ep_succ), "step_success": float(step_succ)}
+        else:
+            out_info = {}
         return np.asarray(obs, dtype=np.float32).ravel(), float(r), bool(terminated), bool(truncated), out_info
 
     def close(self):
@@ -291,6 +433,10 @@ def make_external_or_suite_env(task_id: str, seed: int = 0) -> gym.Env:
             "ms3_unitree_g1_transport_box": ("UnitreeG1TransportBox-v1", None),
             "ms3_push_t": ("PushT-v1", "pd_ee_delta_pose"),
             "ms3_pull_cube_tool": ("PullCubeTool-v1", "pd_ee_delta_pose"),
+            "ms3_lift_peg_upright": ("LiftPegUpright-v1", "pd_ee_delta_pose"),
+            "ms3_poke_cube": ("PokeCube-v1", "pd_ee_delta_pose"),
+            "ms3_rotate_valve": ("RotateValveLevel2-v1", None),
+            "ms3_allegro_rotate_cube": ("RotateSingleObjectInHandLevel1-v1", None),
         }
         eid, cm = ms_map[task_id]
         kw: Dict[str, Any] = {"obs_mode": "state"}
@@ -323,6 +469,25 @@ def make_external_or_suite_env(task_id: str, seed: int = 0) -> gym.Env:
     if task_id == "dmc_humanoid_run":
         return suite.DMControlGymWrapper("humanoid", "run", seed=seed)
 
+    if task_id == "dmc_acrobot_swingup":
+        return suite.DMControlGymWrapper("acrobot", "swingup", seed=seed)
+
+    if task_id == "dmc_finger_turn_hard":
+        return suite.DMControlGymWrapper("finger", "turn_hard", seed=seed)
+
+    if task_id == "mw_assembly":
+        return suite.MetaWorldMT1Wrapper("assembly-v3", seed=seed)
+
+    if task_id == "mw_pick_place":
+        return suite.MetaWorldMT1Wrapper("pick-place-v3", seed=seed)
+
+    if task_id == "ant_posonly_delayed20":
+        base = suite.Float32CanonicalWrapper(
+            gym.make("Ant-v5", exclude_current_positions_from_observation=False)
+        )
+        pos_only = suite.PositionOnlyNonMarkovWrapper(base, pos_dim=15, noise_std=0.01, seed=seed)
+        return suite.DelayedRewardWrapper(pos_only, delay_steps=20)
+
     if task_id.startswith("hb_h1hand_"):
         import humanoid_bench  # noqa: F401
 
@@ -334,8 +499,33 @@ def make_external_or_suite_env(task_id: str, seed: int = 0) -> gym.Env:
             "hb_h1hand_balance_hard": "h1hand-balance_hard-v0",
             "hb_h1hand_door": "h1hand-door-v0",
         }
-        raw_hb = gym.make(hb_map[task_id])
+        raw_hb = gym.make(hb_map[task_id], render_mode=None)
         return CanonicalExternalRoboticsWrapper(raw_hb, seed=seed)
+
+    if task_id in ("adroit_hand_hammer", "adroit_hand_relocate"):
+        import gymnasium_robotics
+
+        gym.register_envs(gymnasium_robotics)
+        eid_adr = "AdroitHandHammer-v1" if task_id == "adroit_hand_hammer" else "AdroitHandRelocate-v1"
+        raw_adr = gym.make(eid_adr)
+
+        class AdroitPalmObjPR220FixWrapper(gym.Wrapper):
+            """
+            Applies the official Farama Gymnasium-Robotics PR #220 (`v2` / original `mjrl` `hammer-v0` & `relocate-v0`)
+            dense-reward sign fix for `gymnasium-robotics==1.4.2`, flipping `+0.1 * ||palm_pos - obj_pos||`
+            to `-0.1 * ||palm_pos - obj_pos||` while keeping physics, observations, actions, and bonuses identical.
+            """
+
+            def step(self, action):
+                obs, rew, terminated, truncated, info = self.env.step(action)
+                uw = self.env.unwrapped
+                if not getattr(uw, "sparse_reward", False):
+                    obj_pos = uw.data.xpos[uw.obj_body_id].ravel()
+                    palm_pos = uw.data.site_xpos[uw.S_grasp_site_id].ravel()
+                    rew = float(rew) - 0.2 * float(np.linalg.norm(palm_pos - obj_pos))
+                return obs, float(rew), terminated, truncated, info
+
+        return CanonicalExternalRoboticsWrapper(AdroitPalmObjPR220FixWrapper(raw_adr), seed=seed)
 
     if task_id == "adroit_hand_door":
         import gymnasium_robotics
