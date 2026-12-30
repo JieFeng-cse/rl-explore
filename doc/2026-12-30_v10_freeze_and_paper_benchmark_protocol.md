@@ -1,6 +1,7 @@
 # `CleanRL v10` (`v10_unified`) Algorithm Freeze & Complete Publication Benchmark Protocol
 
 **Date:** 2026-12-30  
+**Frozen Algorithm Pre-Registration Commit (`origin/main`):** `6a94005` (`6a940051a7d5ba77c0a00c90150077a809fdb4a0`, pushed prior to any Set-B held-out run)  
 **Target Manuscript:** `doc/2026-12-29_robot_learning_technical_review.md` (*"Learning continuous control from interaction"*)  
 **Subagent Review & Audit Panel:**
 - `Paper Panelist 1` (`fb96fb5f-dfe4-41e5-889d-67d21b805dae`): Live `v9_unified` & `Wave 8` Forensic Pathology Auditor
