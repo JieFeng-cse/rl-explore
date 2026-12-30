@@ -890,6 +890,127 @@ ARM_PRESETS.update(
             **_V10_FROZEN_UNIFIED,
             "ablate_single_critic": True,
         },
+        # Diagnostic slowdown attribution arms from `doc/2026-12-30_v10_slowdown_ablations_and_fix.md` (§4.2):
+        "v10_no_dual_leash": {
+            **_V10_FROZEN_UNIFIED,
+            "ns_sf_dual_leash": 0.0,
+        },
+        "v10_no_prox_dual_scale": {
+            **_V10_FROZEN_UNIFIED,
+            "prox_dual_scale": False,
+        },
+        "v10_actor_lr_scale_1p67": {
+            **_V10_FROZEN_UNIFIED,
+            "actor_lr_scale": 1.67,
+        },
+        "v10_no_perception_cocool": {
+            **_V10_FROZEN_UNIFIED,
+            "ablate_no_perc_cocool": True,
+        },
+        "v10_averaging_floor": {
+            **_V10_FROZEN_UNIFIED,
+            "ns_sf_c_min": 0.0005,
+        },
+        "v10_with_v8_actor": {
+            **_V10_FROZEN_UNIFIED,
+            "use_ns_sf": False,
+            "use_centered_live_ns_gate": False,
+            "actor_lr_scale": 1.67,
+            "actor_ema_tau": 0.005,
+            "prox_dual_scale": False,
+            "sf_collect_y": False,
+        },
+    }
+)
+
+# =========================================================================
+# Wave 11 (DE-CONSERVATIZED SIMPLE UNIFIED INTERACTION LEARNER `v11_unified`):
+#   1. Cool ONLY When Live Return Is Flat + High-Water-Mark Smooth `c_max` Recovery (`use_v11_return_cooling=True`,
+#      `ns_sf_c_min=0.0004`: deletes critic Q-gate guesswork, dead drift gate, dip-bounce spikes, and 8-step snap-crashes!)
+#   2. Cooling Never Slows Learning (`ns_sf_coupled_leash=True, ns_sf_dual_leash=0.15` -> >=87% transfer,
+#      `actor_lr_scale=1.50`, `prox_dual_scale=False` [1x 0.03 + 0.10 log_std tether], fixed `perc_tau=0.003`!)
+#   3. Unblocked Saddle-Crossing & De-Conservatized Probes (`use_v11_saddle_and_probes=True`: intra-state
+#      residual `w_gae`, online-consensus `exact_g` `w_agpi`, `probe_lam_neg=0.0`, `use_prop_probe_dims=False`,
+#      canyon-escape novelty across all 4 candidates, and `init_rew_bias_gaussian=True`)!
+#   - ZERO per-task hyperparameter switches across all 35 tasks!
+# =========================================================================
+_V11_SIMPLE_UNIFIED: Dict[str, Any] = {
+    **_V10_FROZEN_UNIFIED,
+    "use_centered_live_ns_gate": False,
+    "use_v11_return_cooling": True,
+    "ns_sf_c_min": 0.0004,
+    "ns_sf_coupled_leash": True,
+    "ns_sf_dual_leash": 0.15,
+    "actor_lr_scale": 1.50,
+    "prox_dual_scale": False,
+    "ablate_no_perc_cocool": True,
+    "use_v11_saddle_and_probes": True,
+    "probe_lam_neg": 0.0,
+    "use_prop_probe_dims": False,
+    "init_rew_bias_gaussian": True,
+}
+
+ARM_PRESETS.update(
+    {
+        "v11_unified": dict(_V11_SIMPLE_UNIFIED),
+        # Attribution arms from `doc/2026-12-30_v10_slowdown_ablations_and_fix.md` (§5):
+        "v11_cool_when_return_flat": {
+            **_V10_FROZEN_UNIFIED,
+            "use_centered_live_ns_gate": False,
+            "use_v11_return_cooling": True,
+            "ns_sf_c_min": 0.0004,
+        },
+        "v11_leash_scaled_to_weight": {
+            **_V10_FROZEN_UNIFIED,
+            "ns_sf_coupled_leash": True,
+            "ns_sf_dual_leash": 0.25,
+        },
+        "v11_cool_when_return_flat_and_leash_scaled": {
+            **_V10_FROZEN_UNIFIED,
+            "use_centered_live_ns_gate": False,
+            "use_v11_return_cooling": True,
+            "ns_sf_c_min": 0.0004,
+            "ns_sf_coupled_leash": True,
+            "ns_sf_dual_leash": 0.15,
+            "actor_lr_scale": 1.50,
+            "prox_dual_scale": False,
+            "ablate_no_perc_cocool": True,
+        },
+        # Orthogonal v11 component ablations:
+        "v11_fixed_sf": {
+            **_V11_SIMPLE_UNIFIED,
+            "use_ns_sf": False,
+            "use_v11_return_cooling": False,
+        },
+        "v11_no_saddle_unblock": {
+            **_V11_SIMPLE_UNIFIED,
+            "use_v11_saddle_and_probes": False,
+        },
+        # Phase-2 Minimal-Tricks & Shortest-Code Distillation Probes (`CleanRL-Minimal` candidates):
+        "v11_min_one_bregman": {
+            **_V11_SIMPLE_UNIFIED,
+            "agpi_coef": 0.0,
+        },
+        "v11_min_simple_td_lambda": {
+            **_V11_SIMPLE_UNIFIED,
+            "use_adaptive_lam": False,
+            "use_hop_cv_gae": False,
+        },
+        "v11_min_dropguard_no_rnd_filter": {
+            **_V11_SIMPLE_UNIFIED,
+            "use_rnd_frontier": False,
+            "probe_stag_eff_thr": -1.0,
+            "kin_cur_weight": 0.0,
+        },
+        "v11_min_no_mve": {
+            **_V11_SIMPLE_UNIFIED,
+            "use_mve_rollout": False,
+        },
+        "v11_min_plain_perc": {
+            **_V11_SIMPLE_UNIFIED,
+            "z0_tether_coef": 0.0,
+            "use_enc_proj": False,
+        },
     }
 )
 
@@ -902,8 +1023,8 @@ def build_config(arm: str, task: str, algo_name: str | None = None) -> Tuple[Cle
 
     base_iters = kw.pop("iters_per_update", 2)
     base_utd = float(base_iters) / 16.0
-    is_high_vram = arm.startswith(("v4_", "v5_", "v6_", "v7_", "v8_", "v9_", "v10_"))
-    is_v5_plus = arm.startswith(("v5_", "v6_", "v7_", "v8_", "v9_", "v10_"))
+    is_high_vram = arm.startswith(("v4_", "v5_", "v6_", "v7_", "v8_", "v9_", "v10_", "v11_"))
+    is_v5_plus = arm.startswith(("v5_", "v6_", "v7_", "v8_", "v9_", "v10_", "v11_"))
 
     if task.startswith("ms3_"):
         n_envs = 256 if is_high_vram else 128
@@ -989,7 +1110,7 @@ def run_worker(
         return
 
     try:
-        if is_ext or arm.startswith(("v4_", "v5_", "v6_", "v7_", "v8_", "v9_", "v10_")):
+        if is_ext or arm.startswith(("v4_", "v5_", "v6_", "v7_", "v8_", "v9_", "v10_", "v11_")):
             batch_env = StandardizedGPUBatchEnv(task, num_envs=n_envs, base_seed=seed * 10_000 + 1)
         else:
             batch_env = None

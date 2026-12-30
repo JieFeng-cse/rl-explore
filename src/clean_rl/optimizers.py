@@ -180,6 +180,8 @@ class CapturableDiscountedSFLaPropW(Optimizer):
         ns_kappa_w: float = 0.08,
         ns_dual_leash: float = 0.001,
         ns_drift_beta: float = 0.003,
+        ns_coupled_leash: bool = False,
+        ns_return_cooling: bool = False,
         mean_head_weights: Optional[List[torch.Tensor]] = None,
     ):
         p_list = list(params)
@@ -202,6 +204,8 @@ class CapturableDiscountedSFLaPropW(Optimizer):
             ns_kappa_w=float(ns_kappa_w),
             ns_dual_leash=float(max(0.0, ns_dual_leash)),
             ns_drift_beta=float(ns_drift_beta),
+            ns_coupled_leash=bool(ns_coupled_leash),
+            ns_return_cooling=bool(ns_return_cooling),
         )
         super().__init__(p_list, defaults)
 
@@ -440,8 +444,10 @@ class CapturableDiscountedSFLaPropW(Optimizer):
             kappa_w = float(group.get("ns_kappa_w", 0.08))
             eta_z0 = float(group.get("ns_dual_leash", 0.001))
             b_u = float(group.get("ns_drift_beta", 0.003))
+            use_coupled_leash = bool(group.get("ns_coupled_leash", False))
+            use_ret_cooling = bool(group.get("ns_return_cooling", False))
 
-            if mean_head_slots:
+            if mean_head_slots and (not use_ret_cooling):
                 self._bu_pow_t.mul_(1.0 - b_u)
                 u_bar_sq_sum = torch.zeros_like(self._q_bar_act)
                 u_cur_sq_sum = torch.zeros_like(self._q_bar_act)
@@ -469,18 +475,37 @@ class CapturableDiscountedSFLaPropW(Optimizer):
             g_64 = g_t.to(torch.float64)
             wf_prev = self._W_floor_t.clone()
             self._W_floor_t.mul_(1.0 - c_max).add_(w_t_64)
-            e_decay = torch.clamp(g_64 * kappa_w, min=c_min)
-            self._E_t.mul_(1.0 - e_decay).add_((1.0 - g_64) * (c_max - c_min) * wf_prev)
             wf_safe = torch.clamp(self._W_floor_t, min=1e-12)
-            if abs(ns_alpha - 1.0) < 1e-7:
-                w_eff = wf_safe + self._E_t
+            if use_ret_cooling:
+                # Smooth horizon-matched recovery (1.0 * c_max * rise, ~173-update half-life; ZERO 8-step snap-crash!)
+                e_decay = c_max * g_64
+                self._E_t.mul_(1.0 - e_decay).add_((1.0 - g_64) * c_max * wf_prev)
+                if 0.0 < c_min < c_max:
+                    r_max = (c_max / c_min) ** (1.0 / max(ns_alpha, 1e-3)) - 1.0
+                    self._E_t.copy_(torch.minimum(self._E_t, r_max * self._W_floor_t))
+                elif c_min >= c_max:
+                    self._E_t.zero_()
+                if abs(ns_alpha - 1.0) < 1e-7:
+                    w_eff = wf_safe + self._E_t
+                else:
+                    w_eff = wf_safe * torch.pow(1.0 + (self._E_t / wf_safe), ns_alpha)
+                self._W_t.copy_(w_eff.to(torch.float32))
+                self._c_t.copy_(torch.clamp((w_t_64 / w_eff).to(torch.float32), min=c_min, max=1.0))
             else:
-                w_eff = wf_safe * torch.pow(1.0 + (self._E_t / wf_safe), ns_alpha)
-            self._W_t.copy_(w_eff.to(torch.float32))
-            self._c_t.copy_(torch.clamp((w_t_64 / w_eff).to(torch.float32), max=1.0))
+                e_decay = torch.clamp(g_64 * kappa_w, min=c_min)
+                self._E_t.mul_(1.0 - e_decay).add_((1.0 - g_64) * (c_max - c_min) * wf_prev)
+                if abs(ns_alpha - 1.0) < 1e-7:
+                    w_eff = wf_safe + self._E_t
+                else:
+                    w_eff = wf_safe * torch.pow(1.0 + (self._E_t / wf_safe), ns_alpha)
+                self._W_t.copy_(w_eff.to(torch.float32))
+                self._c_t.copy_(torch.clamp((w_t_64 / w_eff).to(torch.float32), max=1.0))
 
             if eta_z0 > 0.0:
-                self._eta_z_t.copy_((eta_z0 * (1.0 - g_t)) * w_lr)
+                if use_coupled_leash:
+                    self._eta_z_t.copy_(torch.clamp((eta_z0 * (1.0 - g_t)) * self._c_t * w_lr, max=1.0))
+                else:
+                    self._eta_z_t.copy_((eta_z0 * (1.0 - g_t)) * w_lr)
                 if use_fe:
                     eta_list = (
                         self._eta_z_t_list if len(zs) == len(self._eta_z_t_list) else ([self._eta_z_t] * len(zs))

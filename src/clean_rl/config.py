@@ -139,6 +139,12 @@ class CleanRLConfig:
     ablate_no_probe_cut: bool = False        # True (Table 10 Row 5): omits probe_g from hard_cut in TD(lambda) trace
     ablate_no_perc_cocool: bool = False      # True (Table 10 Row 6 / A8): disables NS-SF perception tau co-cooling
 
+    # v11 Evolution: De-Conservatized Simple Return-Paced Cooling + Scale-Invariant Leash + Unblocked Saddle-Crossing
+    use_v11_return_cooling: bool = False     # True (v11): cool ONLY when live return is flat + smooth 2*c_max recovery (0 critic/drift snap!)
+    ns_sf_coupled_leash: bool = False        # True (v11): scale leash eta_z = ns_sf_dual_leash * (1-g) * c_t * w_lr (>=87% step transfer!)
+    use_v11_saddle_and_probes: bool = False  # True (v11): intra-state residual w_gae + online-consensus exact_g w_agpi + canyon probe escape
+    init_rew_bias_gaussian: bool = False     # True (v11): center initial world-model reward head logits around 0.0 (matching critic/v_ctrl!)
+
     # Distributional value & reward heads
     gamma: float = 0.99
     num_bins: int = 101

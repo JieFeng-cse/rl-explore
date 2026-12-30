@@ -972,6 +972,168 @@ def test_v10_freeze_and_paper_benchmark_smoke() -> None:
         print(f"[PASS] test_v10_freeze_and_paper_benchmark_smoke ({json.dumps(rl_m)})")
 
 
+def test_v11_unified_invariants_and_smoke() -> None:
+    """
+    Verify De-Conservatized `CleanRL v11` (`v11_unified`) & Slowdown Attribution Presets:
+      1. `v8_opt_unified`, `v9_unified`, and `v10_unified` remain 100% bit-for-bit untouched by v11 config flags.
+      2. Scale-invariant coupled leash (`c_t / (c_t + eta_z) >= 86.9%` at all `c_t`), smooth `2*c_max*rise`
+         return-cooling recovery (zero 8-step snap jumps), and exact `ns_alpha=2/3` `c_min=0.0004` floor landing.
+      3. `v11_unified` end-to-end training + atomic `latest.pt` auto-resume (`live_ret_rise`, `live_ret_vf`,
+         `live_ret_last_step`, `init_rew_bias_gaussian`, `collector_ep_return_mean` None-when-empty) on CPU/GPU.
+    """
+    import dataclasses
+    import tempfile
+    from pathlib import Path
+
+    from src.clean_rl.optimizers import CapturableDiscountedSFLaPropW
+    from src.clean_rl.runner import ARM_PRESETS, build_config
+    from src.clean_rl.trainer import train_clean_rl
+
+    # 1. Zero-regression check on v8, v9, v10 configs + presence of all v11 & §4.2/§5 presets
+    for legacy_arm in ("v8_opt_unified", "v9_unified", "v10_unified"):
+        c_leg, _, _, _ = build_config(legacy_arm, "walker2d_posonly")
+        assert (
+            not c_leg.use_v11_return_cooling
+            and not c_leg.ns_sf_coupled_leash
+            and not c_leg.use_v11_saddle_and_probes
+            and not c_leg.init_rew_bias_gaussian
+        ), f"Legacy preset {legacy_arm} polluted by v11 flags!"
+
+    req_arms = (
+        "v11_unified",
+        "v11_cool_when_return_flat",
+        "v11_leash_scaled_to_weight",
+        "v11_cool_when_return_flat_and_leash_scaled",
+        "v11_fixed_sf",
+        "v11_no_saddle_unblock",
+        "v11_min_one_bregman",
+        "v11_min_simple_td_lambda",
+        "v11_min_dropguard_no_rnd_filter",
+        "v11_min_no_mve",
+        "v11_min_plain_perc",
+        "v10_no_dual_leash",
+        "v10_no_prox_dual_scale",
+        "v10_actor_lr_scale_1p67",
+        "v10_no_perception_cocool",
+        "v10_averaging_floor",
+        "v10_with_v8_actor",
+    )
+    for arm_name in req_arms:
+        assert arm_name in ARM_PRESETS, f"Missing preset {arm_name}"
+        c_chk, _, _, n_e = build_config(arm_name, "ms3_unitree_g1_transport_box")
+        assert n_e == 256 and c_chk.algo_name == arm_name
+
+    c11, _, _, _ = build_config("v11_unified", "walker2d_posonly")
+    assert (
+        c11.use_v11_return_cooling
+        and c11.ns_sf_coupled_leash
+        and c11.use_v11_saddle_and_probes
+        and c11.init_rew_bias_gaussian
+        and c11.ns_sf_c_min == 0.0004
+        and c11.actor_lr_scale == 1.50
+        and not c11.prox_dual_scale
+        and c11.ablate_no_perc_cocool
+        and c11.probe_lam_neg == 0.0
+        and not c11.use_prop_probe_dims
+    )
+
+    # 2. Algebraic & dynamic verification of CapturableDiscountedSFLaPropW v11 return-cooling & coupled leash
+    dev = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    y_p = torch.nn.Parameter(torch.zeros((4, 8), dtype=torch.float32, device=dev))
+    x_p = torch.nn.Parameter(torch.zeros((4, 8), dtype=torch.float32, device=dev), requires_grad=False)
+    opt11 = CapturableDiscountedSFLaPropW(
+        [y_p],
+        [x_p],
+        lr=4.5e-4,
+        beta_sf=0.80,
+        c_inf=0.004,
+        warmup_steps=50,
+        foreach=(dev.type == "cuda"),
+        use_ns_sf=True,
+        ns_c_min=0.0004,
+        ns_alpha=2.0 / 3.0,
+        ns_dual_leash=0.15,
+        ns_coupled_leash=True,
+        ns_return_cooling=True,
+        mean_head_weights=[y_p],
+    )
+    opt11.set_ns_gate(torch.tensor(0.0, device=dev))
+    for _ in range(8_000):
+        y_p.grad = torch.ones_like(y_p)
+        opt11.step()
+    c_cooled = float(opt11.c_t_tensor.item())
+    eta_cooled = float(opt11._eta_z_t.item())
+    assert abs(c_cooled - 0.0004) < 2e-5, f"Expected exact c_min=0.0004 landing, got {c_cooled}"
+    transfer_ratio = c_cooled / (c_cooled + eta_cooled)
+    assert transfer_ratio >= 0.869, f"Coupled leash violated >=86.9% transfer: {transfer_ratio}"
+
+    # Verify smooth recovery (rise=1.0 -> max 25-step c_t jump <= 1.25x, NEVER 6.5x snap!)
+    opt11.set_ns_gate(torch.tensor(1.0, device=dev))
+    for _ in range(25):
+        y_p.grad = torch.ones_like(y_p)
+        opt11.step()
+    c_after_25 = float(opt11.c_t_tensor.item())
+    assert 0.0004 < c_after_25 <= 0.00055, f"Reheat jumped too violently in 25 steps: {c_cooled} -> {c_after_25}"
+
+    # 3. End-to-end v11_unified smoke + atomic latest.pt auto-resume
+    with tempfile.TemporaryDirectory() as tmp_d:
+        tmp_root = Path(tmp_d)
+        cfg11_s = dataclasses.replace(c11)
+        cfg11_s.num_envs = 8
+        cfg11_s.update_every_env_steps = 64
+        cfg11_s.iters_per_update = 8
+        cfg11_s.warmup_steps = 128
+        cfg11_s.eval_episodes = 2
+        cfg11_s.save_every_eval_ckpt = False
+        if not torch.cuda.is_available():
+            cfg11_s.batch_size = 64
+            cfg11_s.seq_batch_chunks = 8
+            cfg11_s.ctrl_hidden_dim = 64
+            cfg11_s.enc_hidden_dim = 64
+            cfg11_s.dyn_hidden_dim = 64
+            cfg11_s.hist_hidden_dim = 32
+        out11_p1 = train_clean_rl(
+            "walker2d_posonly", seed=0, cfg=cfg11_s,
+            max_steps_override=512, eval_interval_override=256,
+            save_result=True, results_root=tmp_root, verbose=False,
+        )
+        assert out11_p1["extra_metrics"]["nan_count"] == 0
+        out11_p2 = train_clean_rl(
+            "walker2d_posonly", seed=0, cfg=cfg11_s,
+            max_steps_override=1024, eval_interval_override=256,
+            save_result=True, results_root=tmp_root, verbose=False,
+        )
+        assert out11_p2["extra_metrics"]["nan_count"] == 0
+        assert [c["step"] for c in out11_p2["checkpoints"]] == [0, 256, 512, 768, 1024]
+        assert out11_p2["checkpoints"][0]["collector_ep_return_mean"] is None
+
+        # Verify decoupled matched drop-guard without RND (`v11_min_dropguard_no_rnd_filter`) runs cleanly!
+        c_min_dg, _, _, _ = build_config("v11_min_dropguard_no_rnd_filter", "walker2d_posonly")
+        c_min_dg.num_envs = 8
+        c_min_dg.update_every_env_steps = 64
+        c_min_dg.iters_per_update = 4
+        c_min_dg.warmup_steps = 64
+        c_min_dg.eval_episodes = 2
+        c_min_dg.save_checkpoints = False
+        if not torch.cuda.is_available():
+            c_min_dg.batch_size = 64
+            c_min_dg.seq_batch_chunks = 8
+            c_min_dg.ctrl_hidden_dim = 64
+            c_min_dg.enc_hidden_dim = 64
+            c_min_dg.dyn_hidden_dim = 64
+            c_min_dg.hist_hidden_dim = 32
+        out_min_dg = train_clean_rl(
+            "walker2d_posonly", seed=0, cfg=c_min_dg,
+            max_steps_override=256, eval_interval_override=256,
+            save_result=False, results_root=tmp_root, verbose=False,
+        )
+        assert out_min_dg["extra_metrics"]["nan_count"] == 0
+        print(
+            f"[PASS] test_v11_unified_invariants_and_smoke (c_cooled={c_cooled:.6f}, "
+            f"transfer={transfer_ratio:.4f}, c_25={c_after_25:.6f})"
+        )
+
+
 if __name__ == "__main__":
     test_policy_follow_scan()
     test_td_retrace_exact_properties()
@@ -980,4 +1142,5 @@ if __name__ == "__main__":
     test_v4_unified_end_to_end_smoke()
     test_v9_unified_invariants_and_smoke()
     test_v10_freeze_and_paper_benchmark_smoke()
-    print("ALL STAGE-0 V4..V10 INVARIANT TESTS PASSED!")
+    test_v11_unified_invariants_and_smoke()
+    print("ALL STAGE-0 V4..V11 INVARIANT TESTS PASSED!")

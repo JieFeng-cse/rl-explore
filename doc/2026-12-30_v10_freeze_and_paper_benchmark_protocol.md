@@ -129,8 +129,8 @@ Every preset in `src/clean_rl/runner.py` modifies **one isolated mechanism** on 
 | `v10_no_bregman_pull` | `agpi_coef=0.0, gae_qprop_coef=0.0` | **Abstract Q#2 & Table 10 Row 8:** Isolates actor Bregman pull toward positive surprises. |
 | `v10_fixed_sf` | `use_ns_sf=False, use_centered_live_ns_gate=False` | **Table 15 Row 1:** Fixed-floor Schedule-Free (`c_inf = 0.004`) vs. `NS-SF` ($c_t \to 0$ + wakeup) on Keep-phase retention. |
 | `v10_laprop_polyak` | `opt_mode="laprop", use_ns_sf=False, use_centered_live_ns_gate=False, prox_dual_scale=False, sf_collect_y=False` | **Abstract Q#1 & Table 15 Row 2:** Schedule-Free primal-dual actor vs. standard `LaPropW` + Polyak EMA at matched `lr_actor = 3e-4`. |
-| `v10_adamw_polyak` | `opt_mode="adamw", use_ns_sf=False, use_centered_live_ns_gate=False, prox_dual_scale=False, sf_collect_y=False` | **Abstract Q#1 & Table 15 Row 2:** `LaPropW` vs. `AdamW` plateau stability. |
-| `v10_no_slow_bounded_perc` | `use_ema_target_rms=False, use_enc_proj=False, z0_tether_coef=0.0, perc_tau=0.005` | **Section 5.3 Table 7 & Table 10 Row 6:** Proves live that unprojected fast perception causes late-training representation collapse. |
+| `v10_adamw_polyak` | `opt_mode="adamw", use_ns_sf=False, use_centered_live_ns_gate=False, prox_dual_scale=False, sf_collect_y=False` | **Abstract Q#1 & Table 15 Row 2:** Pre-`v8` `AdamW` (across encoder, critic, and Polyak-EMA actor) vs. `LaPropW` plateau stability. |
+| `v10_no_slow_bounded_perc` | `use_ema_target_rms=False, use_enc_proj=False, z0_tether_coef=0.0, perc_tau=0.005, ablate_no_perc_cocool=True` | **Section 5.3 Table 7 & Table 10 Row 6:** Proves live that unprojected fast perception without co-cooling causes late-training representation collapse. |
 | `v10_no_mve` | `use_mve_rollout=False` | **Section 4.4 & Table 10 Row 1:** Isolates 3-step latent MVE lookahead. |
 | `v10_no_mirror_actor` | `use_pure_latent_mve=False` | **Section 4.4:** Isolates pure-latent Mirror Actor `pi_lat` vs. `kin_decoder` MVE. |
 | `v10_no_prox_anchor` | `actor_prox_coef=0.0` | **Table 10 Row 6:** Isolates proximal trust-region anchor. |

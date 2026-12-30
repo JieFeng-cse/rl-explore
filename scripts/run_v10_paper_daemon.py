@@ -92,8 +92,19 @@ def is_job_cached(job: BenchJob) -> bool:
         return False
 
 
-def build_phased_publication_queue(results_dir: Path) -> List[BenchJob]:
-    """Build scientifically prioritized publication queue (Tiers 0..4) across all 35 tasks."""
+def build_phased_publication_queue(
+    results_dir: Path,
+    primary_algo: str = "v11_unified",
+    phase: str = "v11_then_simplify",
+) -> List[BenchJob]:
+    """Build scientifically prioritized queue across all 35 tasks.
+
+    When `phase == 'v11_then_simplify'` (default late-stage workflow):
+      - Tier 0 & Tier 1: `primary_algo` (`v11_unified`) across ALL 35 benchmark tasks (19 Set A + 16 Set B, seeds 0..2).
+      - Tier 2: Targeted `v11_*` mechanism attribution & minimal-tricks simplification probes so we can distill
+        the shortest-code, minimal-tricks algorithm immediately after validating all 35 tasks, BEFORE running 500+ baselines.
+      - Tier 3+: External baselines, `v10_*` ablations, and `4M` scaling backstop so GPUs 0..3 never go idle.
+    """
     jobs: List[BenchJob] = []
     seen: set[Tuple[str, str, int, str]] = set()
 
@@ -116,27 +127,75 @@ def build_phased_publication_queue(results_dir: Path) -> List[BenchJob]:
         if not is_job_cached(jb):
             jobs.append(jb)
 
-    # Tier 0: Immediate v10_unified Keep-Phase Diagnostic Proof + Strictly Frozen Set-B 16-Task Wave (seeds 0..2)
+    # Tier 0: Immediate Slowdown/Failure Validation & Guard Tasks + Full Set-B for `primary_algo` (seeds 0..2)
     diag_priority_a = (
-        "hopper_delayed50",
-        "walker2d_posonly",
-        "humanoid",
+        "mw_peg_insert",
+        "mw_assembly",
         "dmc_cartpole_sparse",
-        "ms3_unitree_g1_place_apple",
+        "halfcheetah_latentphys",
+        "walker2d_posonly",
+        "hopper_delayed50",
+        "humanoid",
         "ms3_unitree_g1_transport_box",
+        "ms3_unitree_g1_place_apple",
+        "adroit_hand_door",
     )
     for s in (0, 1, 2):
         for t in diag_priority_a:
-            _add("v10_unified", t, s, "paper", tier=0)
+            _add(primary_algo, t, s, "paper", tier=0)
         for t in PAPER_SETB_16_HELDOUT_TASKS:
-            _add("v10_unified", t, s, "paper", tier=0)
+            _add(primary_algo, t, s, "paper", tier=0)
 
-    # Tier 1: Remaining Set-A Core Multi-Stage & Locomotion Suite for v10_unified (seeds 0..2)
+    # Tier 1: Remaining Set-A Core Multi-Stage & Locomotion Suite for `primary_algo` (seeds 0..2) -> All 35 tasks covered!
     for s in (0, 1, 2):
         for t in PAPER_SETA_19_TASKS:
-            _add("v10_unified", t, s, "paper", tier=1)
+            _add(primary_algo, t, s, "paper", tier=1)
 
-    # Tier 2: 5 External Reviewer-Proof Single-Config Baselines across Set-B (16) + Set-A (19) (seeds 0..2)
+    v11_simplify_and_attrib_plan: List[Tuple[str, Tuple[str, ...], Tuple[int, ...]]] = [
+        # Mechanism attribution (§5 of 2026-12-30_v10_slowdown_ablations_and_fix.md):
+        (
+            "v11_cool_when_return_flat_and_leash_scaled",
+            ("mw_peg_insert", "dmc_cartpole_sparse", "walker2d_posonly", "hopper_delayed50", "ms3_unitree_g1_transport_box", "mw_assembly"),
+            (0, 1, 2),
+        ),
+        (
+            "v11_fixed_sf",
+            ("walker2d_posonly", "hopper_delayed50", "humanoid", "dmc_cartpole_sparse", "mw_peg_insert"),
+            (0, 1, 2),
+        ),
+        (
+            "v11_no_saddle_unblock",
+            ("mw_peg_insert", "mw_assembly", "ms3_unitree_g1_transport_box", "ms3_unitree_g1_place_apple", "dmc_cartpole_sparse"),
+            (0, 1, 2),
+        ),
+        # Minimal-tricks / shortest-code distillation probes (Phase 2 `CleanRL-Minimal` roadmap):
+        (
+            "v11_min_no_mve",
+            ("walker2d_posonly", "hopper_delayed50", "humanoid", "mw_peg_insert", "dmc_cartpole_sparse", "ms3_unitree_g1_transport_box"),
+            (0, 1, 2),
+        ),
+        (
+            "v11_min_simple_td_lambda",
+            ("walker2d_posonly", "hopper_delayed50", "dmc_cartpole_sparse", "adroit_hand_door", "mw_peg_insert"),
+            (0, 1, 2),
+        ),
+        (
+            "v11_min_one_bregman",
+            ("mw_peg_insert", "mw_assembly", "ms3_unitree_g1_transport_box", "ms3_unitree_g1_place_apple", "dmc_cartpole_sparse"),
+            (0, 1, 2),
+        ),
+        (
+            "v11_min_dropguard_no_rnd_filter",
+            ("ms3_unitree_g1_transport_box", "ms3_unitree_g1_place_apple", "mw_assembly", "adroit_hand_door"),
+            (0, 1, 2),
+        ),
+        (
+            "v11_min_plain_perc",
+            ("walker2d_posonly", "hopper_delayed50", "humanoid", "mw_peg_insert"),
+            (0, 1, 2),
+        ),
+    ]
+
     ordered_baselines = (
         "simbav2_sac_m_hist16_ar1",
         "mrq",
@@ -144,10 +203,33 @@ def build_phased_publication_queue(results_dir: Path) -> List[BenchJob]:
         "ppo_hist16",
         "ppo_gae",
     )
+
+    if phase == "v11_then_simplify":
+        for arm_s, tasks_s, seeds_s in v11_simplify_and_attrib_plan:
+            if arm_s in ARM_PRESETS:
+                for s in seeds_s:
+                    for t in tasks_s:
+                        _add(arm_s, t, s, "paper", tier=2)
+        baseline_tier = 3
+        v10_ablation_tier = 4
+        scaling_tier = 5
+    else:
+        baseline_tier = 2
+        v10_ablation_tier = 3
+        scaling_tier = 4
+
+    # External Reviewer-Proof Single-Config Baselines across Set-B (16) + Set-A (19) (seeds 0..2)
     for s in (0, 1, 2):
         for b_algo in ordered_baselines:
             for t in list(PAPER_SETB_16_HELDOUT_TASKS) + list(PAPER_SETA_19_TASKS):
-                _add(b_algo, t, s, "paper", tier=2)
+                _add(b_algo, t, s, "paper", tier=baseline_tier)
+
+    if phase != "v11_then_simplify":
+        for arm_s, tasks_s, seeds_s in v11_simplify_and_attrib_plan:
+            if arm_s in ARM_PRESETS:
+                for s in seeds_s:
+                    for t in tasks_s:
+                        _add(arm_s, t, s, "paper", tier=v10_ablation_tier)
 
     # Tier 3: Orthogonal v10_* Leave-One-Out Paper Ablations (closing every open row of Table 10 & Table 15!)
     ablation_plan: List[Tuple[str, Tuple[str, ...], Tuple[int, ...]]] = [
@@ -207,21 +289,21 @@ def build_phased_publication_queue(results_dir: Path) -> List[BenchJob]:
     for arm_a, tasks_a, seeds_a in ablation_plan:
         for s in seeds_a:
             for t in tasks_a:
-                _add(arm_a, t, s, "paper", tier=3)
+                _add(arm_a, t, s, "paper", tier=v10_ablation_tier)
 
-    # Tier 4: Seeds 3 & 4 (3 -> 5 seeds across all 35 tasks) + 4M Extended-Horizon Scaling Study on 6 Flagship Tasks!
+    # Extended Seeds 3 & 4 (3 -> 5 seeds across all 35 tasks) + 4M Extended-Horizon Scaling Study on 6 Flagship Tasks!
     scale_4m_dir = results_dir / "scaling_4m"
     for s in (0, 1, 2):
         for t in PAPER_4M_SCALING_6_TASKS:
-            for a_4m in ("v10_unified", "simbav2_sac_m_hist16_ar1", "mrq", "ppo_gae"):
-                _add(a_4m, t, s, "scaling_4m", tier=4, res_d=scale_4m_dir)
+            for a_4m in (primary_algo, "simbav2_sac_m_hist16_ar1", "mrq", "ppo_gae"):
+                _add(a_4m, t, s, "scaling_4m", tier=scaling_tier, res_d=scale_4m_dir)
 
     for s in (3, 4):
         for t in list(PAPER_SETB_16_HELDOUT_TASKS) + list(PAPER_SETA_19_TASKS):
-            _add("v10_unified", t, s, "paper", tier=4)
+            _add(primary_algo, t, s, "paper", tier=scaling_tier)
         for b_algo in ordered_baselines:
             for t in list(PAPER_SETB_16_HELDOUT_TASKS) + list(PAPER_SETA_19_TASKS):
-                _add(b_algo, t, s, "paper", tier=4)
+                _add(b_algo, t, s, "paper", tier=scaling_tier)
 
     return jobs
 
@@ -300,30 +382,48 @@ def count_external_workers_per_gpu(gpu_info: Dict[int, Tuple[str, int, int]]) ->
     return {g: (tot[g], hvy[g]) for g in ALLOWED_GPUS}
 
 
-def run_daemon(results_dir: Path, log_dir: Path, max_procs_per_gpu: int = 5, max_heavy_per_gpu: int = 2) -> None:
+def run_daemon(
+    results_dir: Path,
+    log_dir: Path,
+    max_procs_per_gpu: int = 5,
+    max_heavy_per_gpu: int = 2,
+    primary_algo: str = "v11_unified",
+    phase: str = "v11_then_simplify",
+) -> None:
     results_dir.mkdir(parents=True, exist_ok=True)
     log_dir.mkdir(parents=True, exist_ok=True)
+    daemon_log_f = log_dir / f"daemon_{primary_algo}.log"
 
-    all_jobs = build_phased_publication_queue(results_dir)
+    def _dlog(msg: str) -> None:
+        print(msg, flush=True)
+        try:
+            with open(daemon_log_f, "a") as fh:
+                fh.write(msg + "\n")
+        except Exception:
+            pass
+
+    all_jobs = build_phased_publication_queue(results_dir, primary_algo=primary_algo, phase=phase)
     heavy_q: List[BenchJob] = [j for j in all_jobs if j.is_heavy]
     light_q: List[BenchJob] = [j for j in all_jobs if not j.is_heavy]
     total_jobs = len(all_jobs)
 
     gpu_info = query_gpus_0_to_3()
     mps_dirs = ensure_per_gpu_mps_0_to_3(gpu_info)
-    print(
-        f"[Paper v10 Daemon] Initialized {total_jobs} jobs (heavy={len(heavy_q)}, light/baseline={len(light_q)}) "
-        f"exclusively on GPUs {ALLOWED_GPUS} (mps={sorted(mps_dirs.keys())}, results={results_dir})",
-        flush=True,
+    _dlog(
+        f"[Paper Daemon ({primary_algo})] Initialized {total_jobs} jobs (heavy={len(heavy_q)}, light/baseline={len(light_q)}) "
+        f"exclusively on GPUs {ALLOWED_GPUS} (mps={sorted(mps_dirs.keys())}, results={results_dir})"
     )
+    all_v10_v11_arms = sorted(k for k in ARM_PRESETS if k.startswith(("v10_", "v11_")))
+    summary_algos = list(dict.fromkeys([primary_algo, "v11_unified", "v10_unified", *EXTERNAL_BASELINES, *all_v10_v11_arms]))
     if total_jobs == 0:
-        summarize_paper_benchmark(results_dir, ["v10_unified", *EXTERNAL_BASELINES])
+        summarize_paper_benchmark(results_dir, summary_algos, ref_algo=primary_algo)
         return
 
     lock = threading.RLock()
     stopping = False
     own_active: Dict[int, List[Tuple[subprocess.Popen, BenchJob, float, Path]]] = {g: [] for g in ALLOWED_GPUS}
     pending_vram_mb: Dict[int, Tuple[int, float]] = {g: (0, 0.0) for g in ALLOWED_GPUS}
+    retry_counts: Dict[BenchJob, int] = {}
     done_cnt = 0
     t_daemon0 = time.perf_counter()
 
@@ -342,25 +442,9 @@ def run_daemon(results_dir: Path, log_dir: Path, max_procs_per_gpu: int = 5, max
 
     signal.signal(signal.SIGTERM, _on_sigterm)
 
-    summary_algos = [
-        "v10_unified",
-        *EXTERNAL_BASELINES,
-        "v10_v9_uncentered_ns_sf",
-        "v10_td1_matched",
-        "v10_no_subspace_probes",
-        "v10_no_bregman_pull",
-        "v10_fixed_sf",
-        "v10_laprop_polyak",
-        "v10_adamw_polyak",
-        "v10_no_slow_bounded_perc",
-        "v10_single_critic",
-        "v10_no_history",
-        "v10_no_direct_u",
-    ]
-
     rr_gid = 0
     while not stopping:
-        # 1. Reap finished child processes
+        # 1. Reap finished child processes (verify output JSON exists & retry transient failures once!)
         just_finished = 0
         with lock:
             for g in ALLOWED_GPUS:
@@ -370,13 +454,14 @@ def run_daemon(results_dir: Path, log_dir: Path, max_procs_per_gpu: int = 5, max
                     if rc is None:
                         still_live.append((proc, jb, t0_j, lf_p))
                     else:
-                        done_cnt += 1
                         just_finished += 1
                         dur = round(time.perf_counter() - t0_j, 1)
-                        st = "ok" if rc == 0 else f"err_{rc}"
                         out_f = jb.results_dir / jb.algo / f"{jb.task}_seed{jb.seed}.json"
+                        has_valid_out = is_job_cached(jb)
                         sc_s = ""
-                        if rc == 0 and out_f.exists():
+                        if has_valid_out and out_f.exists():
+                            done_cnt += 1
+                            st = "ok" if rc == 0 else f"ok_rc{rc}"
                             try:
                                 d = json.loads(out_f.read_text())
                                 succ = float(d.get("final_success_rate", -1.0))
@@ -384,18 +469,27 @@ def run_daemon(results_dir: Path, log_dir: Path, max_procs_per_gpu: int = 5, max
                                 sc_s = f" IQM={float(d.get('final_iqm_return', 0.0)):7.1f}{ss}"
                             except Exception:
                                 pass
-                        print(
+                        else:
+                            st = "no_out" if rc == 0 else f"err_{rc}"
+                            prev_r = retry_counts.get(jb, 0)
+                            if (not stopping) and prev_r < 1:
+                                retry_counts[jb] = prev_r + 1
+                                (heavy_q if jb.is_heavy else light_q).append(jb)
+                                sc_s = " [re-queued retry 1/1]"
+                            else:
+                                done_cnt += 1
+                                sc_s = " [FAILED - no valid JSON]"
+                        _dlog(
                             f"[{done_cnt:4d}/{total_jobs}] {st:6s} gpu={g} T{jb.tier} {jb.algo:24s} | "
-                            f"{jb.task:28s} s{jb.seed} ({jb.horizon_mode}){sc_s} ({dur:6.1f}s)",
-                            flush=True,
+                            f"{jb.task:28s} s{jb.seed} ({jb.horizon_mode}){sc_s} ({dur:6.1f}s)"
                         )
                 own_active[g] = still_live
 
         if just_finished > 0 and (done_cnt % 10 == 0 or (not heavy_q and not light_q)):
             try:
-                summarize_paper_benchmark(results_dir, summary_algos)
+                summarize_paper_benchmark(results_dir, summary_algos, ref_algo=primary_algo)
             except Exception as e:
-                print(f"[Summary Warning] {e}", flush=True)
+                _dlog(f"[Summary Warning] {e}")
 
         with lock:
             any_own_live = any(len(own_active[g]) > 0 for g in ALLOWED_GPUS)
@@ -499,10 +593,9 @@ def run_daemon(results_dir: Path, log_dir: Path, max_procs_per_gpu: int = 5, max
                 own_active[g].append((proc, picked, time.perf_counter(), lf_path))
                 prev_p = pend_mb if now_t < pend_until else 0
                 pending_vram_mb[g] = (prev_p + picked.need_mb, time.perf_counter() + 28.0)
-            print(
+            _dlog(
                 f"[Spawn GPU {g}] T{picked.tier} {picked.algo:24s} | {picked.task:28s} s{picked.seed} "
-                f"({picked.horizon_mode}, need={picked.need_mb}M, used={used_mb}M, eff_free={eff_free_mb}M, pid={proc.pid})",
-                flush=True,
+                f"({picked.horizon_mode}, need={picked.need_mb}M, used={used_mb}M, eff_free={eff_free_mb}M, pid={proc.pid})"
             )
             rr_gid = (g + 1) % len(ALLOWED_GPUS)
             launched_any = True
@@ -517,29 +610,36 @@ def run_daemon(results_dir: Path, log_dir: Path, max_procs_per_gpu: int = 5, max
                 except Exception:
                     pass
     else:
-        summarize_paper_benchmark(results_dir, summary_algos)
-        print(f"[Paper v10 Daemon] ALL {total_jobs} jobs completed in {time.perf_counter() - t_daemon0:.1f}s!", flush=True)
+        summarize_paper_benchmark(results_dir, summary_algos, ref_algo=primary_algo)
+        _dlog(f"[Paper Daemon ({primary_algo})] ALL {total_jobs} jobs completed in {time.perf_counter() - t_daemon0:.1f}s!")
 
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--results-dir", type=str, default=str(PAPER_RESULTS_ROOT))
     ap.add_argument("--log-dir", type=str, default=str(ROOT / "logs" / "paper_v10_benchmark"))
+    ap.add_argument("--primary-algo", type=str, default="v11_unified")
+    ap.add_argument("--phase", type=str, default="v11_then_simplify", choices=["v11_then_simplify", "full_publication"])
     ap.add_argument("--max-procs-per-gpu", type=int, default=5)
     ap.add_argument("--max-heavy-per-gpu", type=int, default=2)
     ap.add_argument("--dry-run", action="store_true")
     args = ap.parse_args()
 
     if args.dry_run:
-        q = build_phased_publication_queue(Path(args.results_dir))
+        q = build_phased_publication_queue(Path(args.results_dir), primary_algo=args.primary_algo, phase=args.phase)
         by_t: Dict[int, int] = {}
         for jb in q:
             by_t[jb.tier] = by_t.get(jb.tier, 0) + 1
-        print(f"Dry-run queue: total={len(q)} (heavy={sum(j.is_heavy for j in q)}, light={sum(not j.is_heavy for j in q)}), by_tier={by_t}")
+        print(
+            f"Dry-run queue ({args.primary_algo}, phase={args.phase}): total={len(q)} "
+            f"(heavy={sum(j.is_heavy for j in q)}, light={sum(not j.is_heavy for j in q)}), by_tier={by_t}"
+        )
     else:
         run_daemon(
             Path(args.results_dir),
             Path(args.log_dir),
             max_procs_per_gpu=args.max_procs_per_gpu,
             max_heavy_per_gpu=args.max_heavy_per_gpu,
+            primary_algo=args.primary_algo,
+            phase=args.phase,
         )

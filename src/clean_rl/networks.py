@@ -292,6 +292,10 @@ class CausalWorldModel(nn.Module):
             for vh in self.v_ctrl_heads:
                 vh.bias.copy_(g_bias)
 
+    @torch.no_grad()
+    def set_rew_head_bias(self, g_bias: torch.Tensor) -> None:
+        self.rew_head.bias.data.copy_(g_bias.view(1, 1, -1).expand_as(self.rew_head.bias))
+
     def stem_parameters(self) -> List[nn.Parameter]:
         ps = (
             list(self.hist_in.parameters())

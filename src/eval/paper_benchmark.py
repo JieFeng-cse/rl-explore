@@ -296,6 +296,7 @@ def compute_rliable_suite_metrics(
     results_dir: Path,
     ref_algo: str = "v10_unified",
     n_boot: int = 5000,
+    min_budget_mode: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Compute stratified-bootstrap `rliable` IQM, Mean, Median, Optimality Gap, P(ref > baseline), Find & Keep."""
     rng = np.random.default_rng(20261230)
@@ -305,12 +306,16 @@ def compute_rliable_suite_metrics(
 
     for a in algos:
         for t in tasks:
+            req_bud = get_paper_task_budget(t, horizon_mode=min_budget_mode)[0] if min_budget_mode else 0
             files = sorted((results_dir / a).glob(f"{t}_seed*.json")) if (results_dir / a).exists() else []
             sc_list: List[float] = []
             for fp in files:
                 try:
                     d = json.loads(fp.read_text())
                 except Exception:
+                    continue
+                cks = d.get("checkpoints", [])
+                if not cks or (req_bud > 0 and int(cks[-1].get("step", 0)) < req_bud):
                     continue
                 fin_s = normalize_run_score(t, d, use_peak=False)
                 pk_s = normalize_run_score(t, d, use_peak=True)
@@ -369,14 +374,24 @@ def compute_rliable_suite_metrics(
     return out
 
 
-def summarize_paper_benchmark(results_dir: Path, algos: List[str]) -> Dict[str, Any]:
+def summarize_paper_benchmark(results_dir: Path, algos: List[str], ref_algo: Optional[str] = None) -> Dict[str, Any]:
+    eff_ref = ref_algo or ("v11_unified" if (results_dir / "v11_unified").exists() else "v10_unified")
     summary = {
         "timestamp_sec": round(time.time(), 1),
         "results_dir": str(results_dir),
-        "set_a_19_rliable": compute_rliable_suite_metrics(algos, list(PAPER_SETA_19_TASKS), results_dir),
-        "set_b_16_heldout_rliable": compute_rliable_suite_metrics(algos, list(PAPER_SETB_16_HELDOUT_TASKS), results_dir),
+        "ref_algo": eff_ref,
+        "set_a_19_rliable": compute_rliable_suite_metrics(
+            algos, list(PAPER_SETA_19_TASKS), results_dir, ref_algo=eff_ref, min_budget_mode="paper"
+        ),
+        "set_b_16_heldout_rliable": compute_rliable_suite_metrics(
+            algos, list(PAPER_SETB_16_HELDOUT_TASKS), results_dir, ref_algo=eff_ref, min_budget_mode="paper"
+        ),
         "all_35_combined_rliable": compute_rliable_suite_metrics(
-            algos, list(PAPER_SETA_19_TASKS) + list(PAPER_SETB_16_HELDOUT_TASKS), results_dir
+            algos,
+            list(PAPER_SETA_19_TASKS) + list(PAPER_SETB_16_HELDOUT_TASKS),
+            results_dir,
+            ref_algo=eff_ref,
+            min_budget_mode="paper",
         ),
     }
     out_p = results_dir / "paper_rliable_summary.json"

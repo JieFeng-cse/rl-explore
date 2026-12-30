@@ -249,6 +249,13 @@ def train_clean_rl(
             g_bias = -0.5 * val_dist.symlog_bins.pow(2)
             critic.set_head_bias(g_bias)
             encoder.set_v_ctrl_bias(g_bias)
+            if cfg.init_rew_bias_gaussian:
+                encoder.set_rew_head_bias(-0.5 * rew_dist.symlog_bins.pow(2))
+        enc_targ.load_state_dict(encoder.state_dict())
+        enc_snap.load_state_dict(encoder.state_dict())
+    elif cfg.init_rew_bias_gaussian:
+        with torch.no_grad():
+            encoder.set_rew_head_bias(-0.5 * rew_dist.symlog_bins.pow(2))
         enc_targ.load_state_dict(encoder.state_dict())
         enc_snap.load_state_dict(encoder.state_dict())
     critic_targ = copy.deepcopy(critic).to(device).requires_grad_(False)
@@ -359,6 +366,8 @@ def train_clean_rl(
                 ns_kappa_w=cfg.ns_sf_kappa_w,
                 ns_dual_leash=cfg.ns_sf_dual_leash,
                 ns_drift_beta=cfg.ns_sf_drift_beta,
+                ns_coupled_leash=cfg.ns_sf_coupled_leash,
+                ns_return_cooling=cfg.use_v11_return_cooling,
                 mean_head_weights=[actor.fc_pd.weight, actor.fc_res_mean.weight],
             )
         else:
@@ -428,10 +437,14 @@ def train_clean_rl(
     var_dl_gpu = torch.zeros((), dtype=torch.float32, device=device)
     ns_rho_gpu = torch.ones((), dtype=torch.float32, device=device)
     live_ret_gate_gpu = torch.ones((), dtype=torch.float32, device=device)
+    live_ret_rise_gpu = torch.ones((), dtype=torch.float32, device=device)
     live_ret_waves = 0
+    live_ret_last_step = 0
+    live_ret_vf = 0.0
     live_ret_f = 0.0
     live_ret_s = 0.0
     live_ret_var = 0.0
+    live_ret_peak_f = -1e18
 
     base_perc_tau = float(cfg.perc_tau) if float(cfg.perc_tau) > 0.0 else float(cfg.tau)
     perc_c_ratio = base_perc_tau / max(float(cfg.actor_ema_tau), 1e-5)
@@ -892,7 +905,14 @@ def train_clean_rl(
                 if cfg.credit_mode == "td_lambda":
                     if cfg.use_asym_probe_trace:
                         intra_p = probe_g[:, :-1] & probe_g[:, 1:] & (~warm_g[:, :-1]) & (~warm_g[:, 1:])
-                        eta_p = v_ep_next_g + float(cfg.probe_trace_margin) * s_base
+                        if cfg.use_v11_saddle_and_probes:
+                            p_margin = torch.minimum(
+                                float(cfg.probe_trace_margin) * s_base,
+                                2.0 * torch.maximum(gae_res_std_ema, scale_floor_t),
+                            )
+                            eta_p = v_ep_next_g + p_margin
+                        else:
+                            eta_p = v_ep_next_g + float(cfg.probe_trace_margin) * s_base
                         if cfg.probe_lam_neg > 0.0:
                             G_seq, eff_h_seq = td_lambda_fn(
                                 rew_g,
@@ -1294,24 +1314,42 @@ def train_clean_rl(
             denom = torch.sqrt(s_raw_a.pow(2) + scale_floor_sq)
 
         alpha = log_alpha.exp().detach()
-        prox_drift = (pi_det - a_det_ema_0).pow(2).mean(dim=-1)
+        prox_act_drift = (pi_det - a_det_ema_0).pow(2).mean(dim=-1)
+        if cfg.use_v11_return_cooling:
+            prox_drift = prox_act_drift + 0.10 * (lstd.float() - lstd_ema_0).pow(2).mean(dim=-1)
+        else:
+            prox_drift = prox_act_drift
         use_agpi = cfg.agpi_coef > 0.0
         use_gae_qprop = (cfg.gae_qprop_coef > 0.0) and (B_rec > 0)
         if use_agpi or use_gae_qprop:
             with torch.no_grad():
                 q_dir_det = ev_act_q["q_min"].chunk(2, dim=0)[1].detach()
                 q_dir_actor_det = ev_act_q["q_actor"].chunk(2, dim=0)[1].detach()
+                sigma_gae = torch.maximum(
+                    torch.maximum(gae_res_std_ema, 0.5 * v_ep_0),
+                    torch.maximum(0.008 * v_pi_0.abs(), scale_floor_t),
+                )
                 if use_agpi:
                     with _amp_ctx():
                         bl1_t, bl2_t = critic_targ.forward_logits(s_0_ctrl, a_0)
                     bq1_t, bq2_t = val_dist.decode(bl1_t.float()), val_dist.decode(bl2_t.float())
-                    q_targ_pess = torch.minimum(bq1_t, bq2_t) - 0.5 * (bq1_t - bq2_t).abs()
+                    q_targ_min = torch.minimum(bq1_t, bq2_t)
+                    q_targ_pess = q_targ_min - 0.5 * (bq1_t - bq2_t).abs()
                     q_buf_cons = torch.minimum(q_on_pre, q_targ_pess)
                     exact_g = is_rec_batch_mask | (fut_term[:, 0] > 0.5)
-                    q_buf_ver = torch.where(exact_g, torch.minimum(q_buf_cons, G_tgt), q_buf_cons)
                     q_pi_base = torch.maximum(v_pi_0, q_dir_det)
+                    if cfg.use_v11_saddle_and_probes:
+                        q_buf_4min = torch.minimum(q_on_pre, q_targ_min)
+                        q_buf_ver = torch.where(exact_g, torch.minimum(q_buf_4min, G_tgt), torch.minimum(q_buf_cons, G_tgt))
+                        agpi_scale = torch.minimum(
+                            denom,
+                            torch.maximum(24.0 * sigma_gae, 8.0 * v_ep_0 + scale_floor_t),
+                        )
+                    else:
+                        q_buf_ver = torch.where(exact_g, torch.minimum(q_buf_cons, G_tgt), q_buf_cons)
+                        agpi_scale = denom
                     w_agpi = torch.clamp(
-                        ((q_buf_ver - q_pi_base) / denom - float(cfg.agpi_delta_gate))
+                        ((q_buf_ver - q_pi_base) / agpi_scale - float(cfg.agpi_delta_gate))
                         / float(max(cfg.agpi_ramp, 1e-3)),
                         0.0,
                         1.0,
@@ -1324,19 +1362,33 @@ def train_clean_rl(
                         lstd_ema_0.exp(), min=max(cfg.min_expl_std, cfg.retrace_std_floor), max=0.85
                     )
                     rms_dev_0 = torch.sqrt(((a_0 - a_det_ema_0) / std_ema_0).pow(2).mean(dim=-1) + 1e-8)
-                    rho_gae_0 = is_clean_rec_0.float() * torch.exp(
-                        -float(cfg.gae_act_kappa) * F.relu(rms_dev_0 - float(cfg.gae_act_excess_thr))
-                    )
                     q_pi_base_gae = torch.maximum(v_pi_0 + 0.5 * v_ep_0, q_dir_actor_det)
                     adv_gae = G_tgt - q_pi_base_gae
-                    eta_gae = torch.maximum(
-                        float(cfg.gae_res_sigma_gate) * gae_res_std_ema,
-                        float(cfg.gae_denom_gate) * denom,
-                    )
-                    s_gae = torch.maximum(
-                        torch.maximum(2.0 * gae_res_std_ema, float(cfg.gae_scale_denom_frac) * denom),
-                        scale_floor_t,
-                    )
+                    if cfg.use_v11_saddle_and_probes:
+                        is_rec_valid_0 = is_rec_batch_mask & (~buffer.is_warmup[env_idx, t_idx])
+                        is_probe_0 = buffer.is_macro_probe[env_idx, t_idx]
+                        dev_w_0 = torch.exp(
+                            -float(cfg.gae_act_kappa) * F.relu(rms_dev_0 - float(cfg.gae_act_excess_thr))
+                        )
+                        rho_gae_0 = is_rec_valid_0.float() * torch.where(
+                            is_probe_0,
+                            torch.clamp(torch.maximum(dev_w_0, torch.full_like(dev_w_0, 0.25)), max=0.35),
+                            dev_w_0,
+                        )
+                        eta_gae = 2.75 * sigma_gae
+                        s_gae = 3.0 * sigma_gae
+                    else:
+                        rho_gae_0 = is_clean_rec_0.float() * torch.exp(
+                            -float(cfg.gae_act_kappa) * F.relu(rms_dev_0 - float(cfg.gae_act_excess_thr))
+                        )
+                        eta_gae = torch.maximum(
+                            float(cfg.gae_res_sigma_gate) * gae_res_std_ema,
+                            float(cfg.gae_denom_gate) * denom,
+                        )
+                        s_gae = torch.maximum(
+                            torch.maximum(2.0 * gae_res_std_ema, float(cfg.gae_scale_denom_frac) * denom),
+                            scale_floor_t,
+                        )
                     w_gae = rho_gae_0 * torch.tanh(F.relu(adv_gae - eta_gae) / s_gae)
                 else:
                     w_gae = torch.zeros_like(v_pi_0)
@@ -1396,7 +1448,9 @@ def train_clean_rl(
                         (1.0 - bs_ns) * var_dl_gpu + bs_ns * (dl_ns - dbar_l_gpu).pow(2),
                     )
                 )
-                if cfg.use_centered_live_ns_gate:
+                if cfg.use_v11_return_cooling:
+                    g_ext = live_ret_rise_gpu
+                elif cfg.use_centered_live_ns_gate:
                     zv_pos = F.relu(dv_ns - dbar_v_gpu) / torch.sqrt(
                         var_dv_gpu + (0.025 * mu_vs_gpu.abs() + 0.10).pow(2)
                     )
@@ -1407,6 +1461,7 @@ def train_clean_rl(
                     g_pre = torch.clamp(live_ret_gate_gpu, min=0.25) * torch.clamp(
                         (w_gae_mean_t + w_agpi_mean_t) / 0.03, 0.0, 1.0
                     )
+                    g_ext = torch.maximum(rho_bell, g_pre)
                 else:
                     zv_pos = F.relu(dv_ns) / torch.sqrt(var_dv_gpu + (0.025 * mu_vs_gpu.abs() + 0.10).pow(2))
                     zl_pos = F.relu(dl_ns) / torch.sqrt(var_dl_gpu + (0.06 * mu_ls_gpu.abs() + 0.03).pow(2))
@@ -1415,7 +1470,7 @@ def train_clean_rl(
                     )
                     rho_bell = torch.clamp((torch.maximum(zv_pos, zl_pos) - z_gate) / 1.2, 0.0, 1.0)
                     g_pre = torch.clamp((w_gae_mean_t + w_agpi_mean_t) / 0.03, 0.0, 1.0)
-                g_ext = torch.maximum(rho_bell, g_pre)
+                    g_ext = torch.maximum(rho_bell, g_pre)
                 actor_opt.set_ns_gate(g_ext)
                 ns_rho_gpu.copy_(torch.maximum(g_ext, actor_opt._drift_gate_t))
 
@@ -1489,7 +1544,7 @@ def train_clean_rl(
             diag_buf[9] = c_gn_t
             diag_buf[10] = e_gn_t
             diag_buf[11] = a_gn_t
-            diag_buf[12] = prox_drift.detach().sqrt().mean()
+            diag_buf[12] = prox_act_drift.detach().sqrt().mean()
             diag_buf[13] = w_gae_mean_t
             diag_buf[14] = w_agpi_mean_t
             if use_sf_actor and isinstance(actor_opt, CapturableDiscountedSFLaPropW):
@@ -1724,10 +1779,14 @@ def train_clean_rl(
                         "var_dl": float(var_dl_gpu.item()),
                         "ns_rho": float(ns_rho_gpu.item()),
                         "live_ret_gate": float(live_ret_gate_gpu.item()),
+                        "live_ret_rise": float(live_ret_rise_gpu.item()),
                         "live_ret_waves": int(live_ret_waves),
+                        "live_ret_last_step": int(live_ret_last_step),
+                        "live_ret_vf": float(live_ret_vf),
                         "live_ret_f": float(live_ret_f),
                         "live_ret_s": float(live_ret_s),
                         "live_ret_var": float(live_ret_var),
+                        "live_ret_peak_f": float(live_ret_peak_f),
                     },
                     "total_updates": int(total_updates),
                     "best_eval_iqm": float(best_eval_iqm),
@@ -1785,7 +1844,7 @@ def train_clean_rl(
         if device.type == "cuda":
             ev["vram_reserved_mib"] = round(torch.cuda.max_memory_reserved(device) / (1024.0 * 1024.0), 1)
         ev["collector_ep_count"] = len(coll_rets)
-        ev["collector_ep_return_mean"] = round(float(np.mean(coll_rets)), 2) if coll_rets else 0.0
+        ev["collector_ep_return_mean"] = round(float(np.mean(coll_rets)), 2) if coll_rets else None
         if saw_succ_info and coll_succs:
             ev["collector_success_rate"] = round(float(np.mean(coll_succs)), 4)
         if coll_total_steps > 0:
@@ -1839,7 +1898,7 @@ def train_clean_rl(
 
     def collect_one_vector_step(step_in_blk: int, is_warmup_step: bool) -> None:
         nonlocal obs_np, ar1_eps, coll_grasp_steps, coll_total_steps, saw_succ_info, saw_grasp_info, coll_probe_steps
-        nonlocal live_ret_waves, live_ret_f, live_ret_s, live_ret_var
+        nonlocal live_ret_waves, live_ret_last_step, live_ret_vf, live_ret_f, live_ret_s, live_ret_var, live_ret_peak_f
 
         ar1_eps = ar_rhos * ar1_eps + ar_innov * rng.standard_normal((N_envs, act_dim)).astype(np.float32)
         is_on_policy_np = np.zeros((N_envs,), dtype=bool)
@@ -1967,7 +2026,8 @@ def train_clean_rl(
                             if ep_cur_step[i] >= held_switch_step[i] and held_rem[i] <= 0:
                                 need_new.append(int(i))
                     if need_new:
-                        if cfg.use_rnd_frontier and rnd_net is not None:
+                        use_rnd_tie = bool(cfg.use_rnd_frontier and rnd_net is not None)
+                        if use_rnd_tie or (cfg.use_equil_subspace_probes and cfg.use_matched_drop_guard):
                             nw = len(need_new)
                             idx_t = torch.as_tensor(need_new, dtype=torch.long, device=device)
                             s_sub = s_c[idx_t]
@@ -2014,17 +2074,27 @@ def train_clean_rl(
                                     z_cur_p, rl_p, cl_p = enc_c.step_physics(z_cur_p, a_ens_p)
                                     r_acc = r_acc + disc_p * rew_dist.decode(rl_p.float())
                                     disc_p = disc_p * (cfg.gamma * torch.sigmoid(cl_p.float()))
-                                    kin_c = enc_c.kin_decoder(z_cur_p[:, : K_c * nw]).float()
-                                    nov_acc = nov_acc + rnd_net.novelty_error(kin_c.reshape(M_e * K_c * nw, -1)).view(M_e, K_c * nw).mean(dim=0)
+                                    if use_rnd_tie:
+                                        assert rnd_net is not None
+                                        kin_c = enc_c.kin_decoder(z_cur_p[:, : K_c * nw]).float()
+                                        nov_acc = nov_acc + rnd_net.novelty_error(kin_c.reshape(M_e * K_c * nw, -1)).view(M_e, K_c * nw).mean(dim=0)
                                 v_end_p, _ = enc_c.predict_v_ctrl_mean_and_diff(z_cur_p, val_dist)
                                 q_hold3_all = (r_acc + disc_p * v_end_p.float()).min(dim=0).values.view(K_roll, nw)
                                 q_hold3 = q_hold3_all[:K_c]
                                 q_hold3_base = q_hold3_all[K_c : K_c + 1]
-                                nov = (nov_acc / float(K_phys)).view(K_c, nw)
+                                nov = (
+                                    (nov_acc / float(K_phys)).view(K_c, nw)
+                                    if use_rnd_tie
+                                    else (torch.rand((K_c, nw), dtype=torch.float32, device=device) * 1e-3)
+                                )
                                 delta_q_matched = 0.5 * (q_cand1 - q_base.unsqueeze(0)) + 0.5 * (q_hold3 - q_hold3_base)
                                 dg_scale = torch.maximum(s_sc.expand_as(q_base), 0.05 * q_base.abs()).unsqueeze(0)
                                 safe = (delta_q_matched >= (-dg_tol * dg_scale)).float()
                                 scores = safe * (nov + 1e-4) + (1.0 - safe) * (delta_q_matched / torch.clamp(dg_scale, min=0.1))
+                                safe_esc = (delta_q_matched >= (-2.5 * dg_tol * dg_scale)).float()
+                                esc_scores = safe_esc * (nov + 1e-4) + (1.0 - safe_esc) * (
+                                    delta_q_matched / torch.clamp(dg_scale, min=0.1)
+                                )
                             else:
                                 z_cur_p = z_sub.unsqueeze(0).repeat(K_c, 1, 1).reshape(1, K_c * nw, -1).expand(M_e, -1, -1)
                                 a_ens_p = af_flat.unsqueeze(0).expand(M_e, -1, -1)
@@ -2043,15 +2113,20 @@ def train_clean_rl(
                                 q_eff = 0.5 * (q_cand1 + q_hold3)
                                 safe = (q_eff >= (q_base.unsqueeze(0) - dg_tol * s_sc)).float()
                                 scores = safe * (nov + 1e-4) + (1.0 - safe) * ((q_eff - q_base.unsqueeze(0)) / torch.clamp(s_sc, min=0.1))
+                                safe_esc = (q_eff >= (q_base.unsqueeze(0) - 2.5 * dg_tol * s_sc)).float()
+                                esc_scores = safe_esc * (nov + 1e-4) + (1.0 - safe_esc) * (
+                                    (q_eff - q_base.unsqueeze(0)) / torch.clamp(s_sc, min=0.1)
+                                )
                             best_kc = scores.argmax(dim=0).cpu().numpy()
                             rel_best_kc = scores[: max(1, K_c // 2)].argmax(dim=0).cpu().numpy()
+                            esc_best_kc = esc_scores.argmax(dim=0).cpu().numpy()
                             safe_max_np = safe.max(dim=0).values.cpu().numpy()
                             for wi, env_i in enumerate(need_new):
                                 if cfg.use_equil_subspace_probes and safe_max_np[wi] < 0.5:
                                     probe_veto_cnt[env_i] += 1
                                     stag_streak[env_i] = 0
                                     if probe_veto_cnt[env_i] >= 4:
-                                        b_k = int(rel_best_kc[wi])
+                                        b_k = int(esc_best_kc[wi]) if cfg.use_v11_saddle_and_probes else int(rel_best_kc[wi])
                                         probe_mask[env_i] = cand_masks[b_k, wi]
                                         probe_val[env_i] = cand_vals[b_k, wi]
                                         held_rem[env_i] = int(cfg.probe_hold_min)
@@ -2254,21 +2329,36 @@ def train_clean_rl(
                 hist_act_env[i].fill(0.0)
         if not is_warmup_step and wave_clean_rets:
             r_wave = float(np.mean(wave_clean_rets))
-            bf_lr, bs_lr = 0.25, 0.03
+            cur_tot_steps = int(buffer.total_steps)
+            if cfg.use_v11_return_cooling:
+                d_steps = float(max(N_envs, cur_tot_steps - live_ret_last_step))
+                live_ret_last_step = cur_tot_steps
+                b_vf = max(0.05, 1.0 - math.exp(-d_steps / 8_000.0))
+                bf_lr = min(0.55, max(0.02, 1.0 - math.exp(-d_steps / 24_000.0)))
+                bs_lr = min(0.30, max(0.004, 1.0 - math.exp(-d_steps / 96_000.0)))
+            else:
+                b_vf = 0.50
+                bf_lr, bs_lr = 0.25, 0.03
             c_delta_lr = (bf_lr / (2.0 - bf_lr)) + (bs_lr / (2.0 - bs_lr)) - (2.0 * bf_lr * bs_lr) / (
                 bf_lr + bs_lr - bf_lr * bs_lr
+            )
+            c_delta_fast = (b_vf / (2.0 - b_vf)) + (bf_lr / (2.0 - bf_lr)) - (2.0 * b_vf * bf_lr) / (
+                b_vf + bf_lr - b_vf * bf_lr
             )
             innov_to_var_lr = 0.5 * (2.0 - bf_lr)
             live_ret_waves += 1
             if live_ret_waves == 1:
+                live_ret_vf = r_wave
                 live_ret_f = r_wave
                 live_ret_s = r_wave
+                live_ret_peak_f = r_wave
                 live_ret_var = (
                     float(np.var(wave_clean_rets)) / float(len(wave_clean_rets))
                     if len(wave_clean_rets) > 1
                     else 0.0
                 )
                 v_live_now = 1.0
+                rise_now = 1.0
             else:
                 innov_f = r_wave - live_ret_f
                 if live_ret_waves > 5 and live_ret_var > 0.0:
@@ -2277,16 +2367,36 @@ def train_clean_rl(
                 else:
                     innov_eff = innov_f
                 live_ret_var = (1.0 - bs_lr) * live_ret_var + bs_lr * (innov_to_var_lr * (innov_eff * innov_eff))
+                prev_peak_f = live_ret_peak_f if live_ret_peak_f > -1e17 else live_ret_f
+                live_ret_vf = (1.0 - b_vf) * live_ret_vf + b_vf * r_wave
                 live_ret_f = (1.0 - bf_lr) * live_ret_f + bf_lr * r_wave
                 live_ret_s = (1.0 - bs_lr) * live_ret_s + bs_lr * r_wave
-                if live_ret_waves < 5:
+                if cfg.use_v11_return_cooling:
+                    sig_med = math.sqrt(c_delta_lr * max(live_ret_var, 0.0) + (0.025 * abs(live_ret_s) + 0.08) ** 2)
+                    sig_fast = math.sqrt(c_delta_fast * max(live_ret_var, 0.0) + (0.020 * abs(live_ret_f) + 0.08) ** 2)
+                    z_dr = (live_ret_f - live_ret_s) / sig_med
+                    z_fast = (live_ret_vf - live_ret_f) / sig_fast
+                    v_live_now = max(0.0, min(1.0, 1.0 + (z_dr + 1.75) / 1.75))
+                    rise_now = min(
+                        max(0.0, min(1.0, (z_dr - 1.35) / 1.50)),
+                        max(0.0, min(1.0, (z_fast - 0.85) / 1.25)),
+                    )
+                    z_peak = (live_ret_f - prev_peak_f) / sig_med
+                    w_front = max(0.0, min(1.0, 1.0 + z_peak / 0.75))
+                    rise_now *= w_front
+                elif live_ret_waves < 5:
                     v_live_now = 1.0
+                    rise_now = 0.5
                 else:
                     sig_dr = math.sqrt(c_delta_lr * max(live_ret_var, 0.0) + (0.04 * abs(live_ret_s) + 0.08) ** 2)
                     z_dr = (live_ret_f - live_ret_s) / sig_dr
                     v_live_now = max(0.0, min(1.0, 1.0 + (z_dr + 1.75) / 1.75))
-            if cfg.use_centered_live_ns_gate:
+                    rise_now = max(0.0, min(1.0, (z_dr - 1.0) / 1.5))
+                live_ret_peak_f = max(prev_peak_f, live_ret_f)
+            if cfg.use_centered_live_ns_gate or cfg.use_v11_return_cooling:
                 live_ret_gate_gpu.fill_(float(v_live_now))
+            if cfg.use_v11_return_cooling:
+                live_ret_rise_gpu.fill_(float(rise_now))
         obs_np = robs_np
 
     # =========================================================================
@@ -2372,10 +2482,14 @@ def train_clean_rl(
                         var_dl_gpu.fill_(float(ns_st.get("var_dl", 0.0)))
                         ns_rho_gpu.fill_(float(ns_st.get("ns_rho", 1.0)))
                         live_ret_gate_gpu.fill_(float(ns_st.get("live_ret_gate", 1.0)))
+                        live_ret_rise_gpu.fill_(float(ns_st.get("live_ret_rise", 1.0)))
                         live_ret_waves = int(ns_st.get("live_ret_waves", 0))
+                        live_ret_last_step = int(ns_st.get("live_ret_last_step", ck_step))
+                        live_ret_vf = float(ns_st.get("live_ret_vf", float(ns_st.get("live_ret_f", 0.0))))
                         live_ret_f = float(ns_st.get("live_ret_f", 0.0))
                         live_ret_s = float(ns_st.get("live_ret_s", 0.0))
                         live_ret_var = float(ns_st.get("live_ret_var", 0.0))
+                        live_ret_peak_f = float(ns_st.get("live_ret_peak_f", live_ret_f if live_ret_waves > 0 else -1e18))
                     total_updates = int(ck.get("total_updates", 0))
                     best_eval_iqm = float(ck.get("best_eval_iqm", -1e18))
                     checkpoints = list(ck.get("checkpoints", []))
