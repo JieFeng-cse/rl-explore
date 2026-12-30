@@ -150,7 +150,7 @@ Redraw the figures on this page and print the per-task table:
 
 | Document | Content |
 |---|---|
-| [`doc/2026-12-29_robot_learning_technical_review.pdf`](doc/2026-12-29_robot_learning_technical_review.pdf) (also `.md`, `.html`) | The full account: motivation, each part, results up to version 9, how the parts work together |
+| [`doc/2026-12-29_robot_learning_technical_review.pdf`](doc/2026-12-29_robot_learning_technical_review.pdf) (also `.md`, `.html`) | The full account in 14 pages: the goal, each part, the version 10 results, the evidence for each part, how the parts work together, what is open |
 | [`doc/2026-12-30_v10_freeze_and_paper_benchmark_protocol.md`](doc/2026-12-30_v10_freeze_and_paper_benchmark_protocol.md) | What was frozen, the 35 tasks and their step budgets, the five baselines, the ablation presets |
 | [`doc/2026-12-30_v10_implementation_inventory.md`](doc/2026-12-30_v10_implementation_inventory.md) | Every mechanism in the version 10 code |
 | [`doc/2026-12-30_v10_slowdown_ablations_and_fix.md`](doc/2026-12-30_v10_slowdown_ablations_and_fix.md) | Why version 10 learns slowly, and other faults found in the benchmark |
