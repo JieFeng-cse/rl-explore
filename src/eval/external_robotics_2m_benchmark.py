@@ -36,6 +36,7 @@ from src.eval import protocol
 from src.eval.external_robotics_generalization import (
     EXTERNAL_SPECS,
     make_external_or_suite_env,
+    patch_ms3_rotate_in_hand_nan_guard,
     register_external_runtime_hooks,
 )
 
@@ -83,6 +84,7 @@ class StandardizedGPUBatchEnv:
                 "num_envs": self.num_envs,
                 "obs_mode": "state",
                 "sim_backend": "gpu",
+                "render_backend": "none",
                 "sim_config": {
                     "gpu_memory_config": {
                         "temp_buffer_capacity": 2**25,
@@ -90,8 +92,8 @@ class StandardizedGPUBatchEnv:
                         "max_rigid_patch_count": 2**21,
                         "heap_capacity": 2**27,
                         "found_lost_pairs_capacity": 2**26,
-                        "found_lost_aggregate_pairs_capacity": 2**16,
-                        "total_aggregate_pairs_capacity": 2**16,
+                        "found_lost_aggregate_pairs_capacity": 2**19,
+                        "total_aggregate_pairs_capacity": 2**19,
                         "collision_stack_size": 2**27,
                     }
                 },
@@ -99,6 +101,7 @@ class StandardizedGPUBatchEnv:
             if cm is not None:
                 kw_ms["control_mode"] = cm
             raw = gym.make(eid, **kw_ms)
+            patch_ms3_rotate_in_hand_nan_guard(raw)
             self._venv = ManiSkillVectorEnv(raw, auto_reset=True, ignore_terminations=True, record_metrics=False)
             self.single_observation_space = gym.spaces.Box(
                 low=-np.inf, high=np.inf, shape=(int(np.prod(self._venv.single_observation_space.shape)),), dtype=np.float32
@@ -143,7 +146,11 @@ class StandardizedGPUBatchEnv:
 
     def step(self, act_np: np.ndarray) -> Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
         """5-tuple step `(nobs_before_reset, robs_after_reset, rew, term_float, done_bool)` for off-policy buffers."""
-        a = np.clip(np.asarray(act_np, dtype=np.float32), -1.0, 1.0)
+        a = np.clip(
+            np.nan_to_num(np.asarray(act_np, dtype=np.float32), nan=0.0, posinf=1.0, neginf=-1.0),
+            -1.0,
+            1.0,
+        )
         if self.is_gpu_ms3:
             a_t = torch.as_tensor(a, dtype=torch.float32, device=self._device)
             robs_t, rew_t, term_t, trunc_t, infos = self._venv.step(a_t)
@@ -157,6 +164,12 @@ class StandardizedGPUBatchEnv:
             if np.any(done_b) and "final_observation" in infos:
                 fobs = infos["final_observation"].detach().cpu().numpy().astype(np.float32)
                 nobs[done_b] = fobs[done_b]
+            if not np.all(np.isfinite(rew)):
+                rew = np.nan_to_num(rew, nan=0.0, posinf=0.0, neginf=0.0)
+            if not np.all(np.isfinite(robs)):
+                robs = np.nan_to_num(robs, nan=0.0, posinf=0.0, neginf=0.0)
+            if not np.all(np.isfinite(nobs)):
+                nobs = np.nan_to_num(nobs, nan=0.0, posinf=0.0, neginf=0.0)
             return nobs, robs, rew, term_b.astype(np.float32), done_b
         else:
             robs, rew, term_b, trunc_b, infos = self._venv.step(a)

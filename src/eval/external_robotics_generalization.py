@@ -396,9 +396,17 @@ class CanonicalExternalRoboticsWrapper(gym.Env):
         return np.asarray(obs, dtype=np.float32).ravel(), dict(info)
 
     def step(self, action: np.ndarray):
-        a = np.clip(np.asarray(action, dtype=np.float32), -1.0, 1.0)
+        a = np.clip(
+            np.nan_to_num(np.asarray(action, dtype=np.float32), nan=0.0, posinf=1.0, neginf=-1.0),
+            -1.0,
+            1.0,
+        )
         scaled = self._act_low + 0.5 * (a + 1.0) * (self._act_high - self._act_low)
         obs, r, terminated, truncated, info = self._env.step(scaled)
+        obs_f = np.asarray(obs, dtype=np.float32).ravel()
+        if not np.all(np.isfinite(obs_f)):
+            obs_f = np.nan_to_num(obs_f, nan=0.0, posinf=0.0, neginf=0.0)
+        r_f = float(np.nan_to_num(r, nan=0.0, posinf=0.0, neginf=0.0))
         has_succ_key = isinstance(info, dict) and (("success" in info) or ("is_success" in info))
         if has_succ_key:
             raw_succ = info.get("success", info.get("is_success", False))
@@ -408,10 +416,73 @@ class CanonicalExternalRoboticsWrapper(gym.Env):
             out_info: Dict[str, Any] = {"is_success": float(self._ep_succ), "step_success": float(step_succ)}
         else:
             out_info = {}
-        return np.asarray(obs, dtype=np.float32).ravel(), float(r), bool(terminated), bool(truncated), out_info
+        return obs_f, r_f, bool(terminated), bool(truncated), out_info
 
     def close(self):
         self._env.close()
+
+
+def patch_ms3_rotate_in_hand_nan_guard(raw_env: Any) -> None:
+    """
+    Guard ManiSkill3 `RotateSingleObjectInHand.evaluate()` against upstream `0.0 / 0.0 = NaN` gimbal-lock
+    singularity when a fallen cube rests on its `+-X` face (`quaternion_apply(q, [1, 0, 0]) || rot_dir = [0, 0, 1]`).
+    Bit-identical to upstream whenever `||new_unit_vector|| > 1e-6`.
+    """
+    uw = raw_env.unwrapped
+    if not uw.__class__.__name__.startswith("RotateSingleObjectInHand"):
+        return
+    if getattr(uw, "_nan_eval_patched", False):
+        return
+    import torch
+    from mani_skill.utils.geometry.rotation_conversions import quaternion_apply
+    from mani_skill.utils.structs.pose import vectorize_pose
+
+    def _safe_evaluate(**kwargs: Any) -> dict:
+        with torch.device(uw.device):
+            obj_pose = uw.obj.pose
+            new_unit_vector = quaternion_apply(obj_pose.q, uw.unit_vector)
+            new_unit_vector = new_unit_vector - (
+                torch.sum(new_unit_vector * uw.rot_dir, dim=-1, keepdim=True) * uw.rot_dir
+            )
+            uv_norm = torch.linalg.norm(new_unit_vector, dim=-1, keepdim=True)
+            new_unit_vector = torch.where(
+                uv_norm > 1e-6,
+                new_unit_vector / torch.clamp(uv_norm, min=1e-6),
+                uw.prev_unit_vector,
+            )
+            dot = torch.clip(torch.sum(new_unit_vector * uw.prev_unit_vector, dim=-1), 0.0, 1.0)
+            angle = torch.clip(torch.acos(dot), -torch.pi / 20, torch.pi / 20)
+            uw.prev_unit_vector = new_unit_vector
+
+            obj_vel = torch.linalg.norm(uw.obj.get_linear_velocity(), dim=-1)
+            obj_fall = (obj_pose.p[:, 2] < uw.hand_init_height - 0.05).to(torch.bool)
+            tip_poses = torch.stack([vectorize_pose(link.pose) for link in uw.agent.tip_links], dim=1)
+            obj_tip_vec = tip_poses[..., :3] - obj_pose.p[:, None, :]
+            obj_tip_dist = torch.linalg.norm(obj_tip_vec, dim=-1)
+
+            uw.cum_rotation_angle += angle
+            success = uw.cum_rotation_angle > uw.success_threshold
+
+            qpos_target = uw.agent.controller._target_qpos
+            qpos_error = qpos_target - uw.agent.robot.qpos
+            qvel = uw.agent.robot.qvel
+            qf = qpos_error * uw.controller_param[0] - qvel * uw.controller_param[1]
+            qf = torch.clip(qf, -uw.controller_param[2], uw.controller_param[2])
+            power = torch.sum(qf * qvel, dim=-1)
+        return dict(
+            rotation_angle=angle,
+            obj_vel=obj_vel,
+            obj_fall=obj_fall,
+            obj_tip_vec=obj_tip_vec,
+            obj_tip_dist=obj_tip_dist,
+            success=success,
+            qf=qf,
+            power=power,
+            fail=obj_fall,
+        )
+
+    uw.evaluate = _safe_evaluate
+    uw._nan_eval_patched = True
 
 
 _ORIG_MAKE_ENV = suite.make_env
@@ -439,10 +510,15 @@ def make_external_or_suite_env(task_id: str, seed: int = 0) -> gym.Env:
             "ms3_allegro_rotate_cube": ("RotateSingleObjectInHandLevel1-v1", None),
         }
         eid, cm = ms_map[task_id]
-        kw: Dict[str, Any] = {"obs_mode": "state"}
+        kw: Dict[str, Any] = {
+            "obs_mode": "state",
+            "sim_backend": "physx_cpu",
+            "render_backend": "none",
+        }
         if cm is not None:
             kw["control_mode"] = cm
         raw = gym.make(eid, **kw)
+        patch_ms3_rotate_in_hand_nan_guard(raw)
         # Official ManiSkill3 continuous-RL wrapper: ignore early termination so fast goal hold accumulates full reward
         cpu_env = CPUGymWrapper(raw, ignore_terminations=True, record_metrics=False)
         return CanonicalExternalRoboticsWrapper(cpu_env, seed=seed)
