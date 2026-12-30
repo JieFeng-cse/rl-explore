@@ -119,6 +119,14 @@ PAPER_4M_SCALING_6_TASKS = (
     "ms3_allegro_rotate_cube",
 )
 
+PAPER_SETC_5_UNSEEN_TASKS = (
+    "dmc_quadruped_escape",
+    "mw_bin_picking",
+    "ms3_place_sphere",
+    "gym_humanoid_standup",
+    "hb_h1hand_package",
+)
+
 EXTERNAL_SPECS: Dict[str, TaskSpec] = {
     "ms3_pick_cube": TaskSpec(
         task_id="ms3_pick_cube",
@@ -368,6 +376,55 @@ EXTERNAL_SPECS: Dict[str, TaskSpec] = {
         eval_interval=25_000,
         max_episode_steps=1000,
     ),
+    # Strictly Unseen Set-C Generalization Tasks (0 prior runs across v1..v11):
+    "dmc_quadruped_escape": TaskSpec(
+        task_id="dmc_quadruped_escape",
+        regime="SetC_DMCHard_12DoF_QuadrupedEscape",
+        description="DMControl quadruped/escape (12-DoF quadruped escaping bumpy heightfield terrain, 101D / 12D, 1000 steps/ep)",
+        budget_steps=500_000,
+        eval_interval=25_000,
+        max_episode_steps=1000,
+    ),
+    "mw_bin_picking": TaskSpec(
+        task_id="mw_bin_picking",
+        regime="SetC_MetaWorld_50Goal_BinPicking",
+        description="Meta-World bin-picking-v3 across 50 randomized goal poses (grasp, clear bin wall & place, 39D / 4D, 500 steps/ep)",
+        budget_steps=500_000,
+        eval_interval=25_000,
+        max_episode_steps=500,
+    ),
+    "ms3_place_sphere": TaskSpec(
+        task_id="ms3_place_sphere",
+        regime="SetC_ManiSkill3_PhysX5_PlaceSphere",
+        description="ManiSkill3 PlaceSphere-v1 (NVIDIA PhysX 5 +-5mm shallow-bin sphere placement + ungrasp stabilization, 39D / 7D, 50 steps/ep)",
+        budget_steps=2_000_000,
+        eval_interval=250_000,
+        max_episode_steps=50,
+    ),
+    "ms3_roll_ball": TaskSpec(
+        task_id="ms3_roll_ball",
+        regime="SetC_ManiSkill3_PhysX5_RollBall",
+        description="ManiSkill3 RollBall-v1 (NVIDIA PhysX 5 non-prehensile ball rolling to distant target, 44D / 7D, 80 steps/ep)",
+        budget_steps=2_000_000,
+        eval_interval=250_000,
+        max_episode_steps=80,
+    ),
+    "gym_humanoid_standup": TaskSpec(
+        task_id="gym_humanoid_standup",
+        regime="SetC_GymMuJoCo_17DoF_HumanoidStandup",
+        description="Gymnasium HumanoidStandup-v5 (17-DoF supine-to-upright standup with high-scale ~33-95/step rewards, 348D / 17D, 1000 steps/ep)",
+        budget_steps=500_000,
+        eval_interval=25_000,
+        max_episode_steps=1000,
+    ),
+    "hb_h1hand_package": TaskSpec(
+        task_id="hb_h1hand_package",
+        regime="SetC_HumanoidBench_61DoF_H1Hand_Package",
+        description="HumanoidBench h1hand-package-v0 (61-DoF Unitree H1 + Twin Shadow Hands whole-body package transport, 173D / 61D, 1000 steps/ep)",
+        budget_steps=1_000_000,
+        eval_interval=100_000,
+        max_episode_steps=1000,
+    ),
 }
 
 
@@ -508,6 +565,8 @@ def make_external_or_suite_env(task_id: str, seed: int = 0) -> gym.Env:
             "ms3_poke_cube": ("PokeCube-v1", "pd_ee_delta_pose"),
             "ms3_rotate_valve": ("RotateValveLevel2-v1", None),
             "ms3_allegro_rotate_cube": ("RotateSingleObjectInHandLevel1-v1", None),
+            "ms3_place_sphere": ("PlaceSphere-v1", "pd_ee_delta_pose"),
+            "ms3_roll_ball": ("RollBall-v1", "pd_ee_delta_pose"),
         }
         eid, cm = ms_map[task_id]
         kw: Dict[str, Any] = {
@@ -557,6 +616,15 @@ def make_external_or_suite_env(task_id: str, seed: int = 0) -> gym.Env:
     if task_id == "mw_pick_place":
         return suite.MetaWorldMT1Wrapper("pick-place-v3", seed=seed)
 
+    if task_id == "dmc_quadruped_escape":
+        return suite.DMControlGymWrapper("quadruped", "escape", seed=seed)
+
+    if task_id == "mw_bin_picking":
+        return suite.MetaWorldMT1Wrapper("bin-picking-v3", seed=seed)
+
+    if task_id == "gym_humanoid_standup":
+        return suite.Float32CanonicalWrapper(gym.make("HumanoidStandup-v5"))
+
     if task_id == "ant_posonly_delayed20":
         base = suite.Float32CanonicalWrapper(
             gym.make("Ant-v5", exclude_current_positions_from_observation=False)
@@ -574,6 +642,7 @@ def make_external_or_suite_env(task_id: str, seed: int = 0) -> gym.Env:
             "hb_h1hand_sit_hard": "h1hand-sit_hard-v0",
             "hb_h1hand_balance_hard": "h1hand-balance_hard-v0",
             "hb_h1hand_door": "h1hand-door-v0",
+            "hb_h1hand_package": "h1hand-package-v0",
         }
         raw_hb = gym.make(hb_map[task_id], render_mode=None)
         return CanonicalExternalRoboticsWrapper(raw_hb, seed=seed)

@@ -75,6 +75,8 @@ class StandardizedGPUBatchEnv:
                 "ms3_poke_cube": ("PokeCube-v1", "pd_ee_delta_pose"),
                 "ms3_rotate_valve": ("RotateValveLevel2-v1", None),
                 "ms3_allegro_rotate_cube": ("RotateSingleObjectInHandLevel1-v1", None),
+                "ms3_place_sphere": ("PlaceSphere-v1", "pd_ee_delta_pose"),
+                "ms3_roll_ball": ("RollBall-v1", "pd_ee_delta_pose"),
             }
             eid, cm = ms_map[task_id]
             # Monotonic PhysX 5.3.1 GPUMemoryConfig floors (>= max across all 11 ManiSkill3 _default_sim_config specs

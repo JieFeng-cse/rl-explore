@@ -25,6 +25,7 @@ class CapturableLaPropW(Optimizer):
         betas: Tuple[float, float] = (0.90, 0.995),
         eps: float = 1e-5,
         weight_decay: float = 1e-5,
+        u_clip: float = 0.0,
         foreach: bool = True,
     ):
         defaults = dict(
@@ -32,6 +33,7 @@ class CapturableLaPropW(Optimizer):
             betas=(float(betas[0]), float(betas[1])),
             eps=float(eps),
             weight_decay=float(weight_decay),
+            u_clip=float(u_clip),
             foreach=bool(foreach),
         )
         super().__init__(params, defaults)
@@ -80,6 +82,7 @@ class CapturableLaPropW(Optimizer):
             b1, b2 = group["betas"]
             eps = float(group["eps"])
             wd = float(group["weight_decay"])
+            u_clip = float(group.get("u_clip", 0.0))
             use_fe = bool(group["foreach"])
 
             ps, gs, ms, vs = [], [], [], []
@@ -120,6 +123,9 @@ class CapturableLaPropW(Optimizer):
                 torch._foreach_mul_(denoms, bc2_inv_sqrt)
                 torch._foreach_add_(denoms, eps)
                 us = torch._foreach_div(gs, denoms)
+                if u_clip > 0.0:
+                    torch._foreach_clamp_min_(us, -u_clip)
+                    torch._foreach_clamp_max_(us, u_clip)
                 torch._foreach_mul_(ms, b1)
                 torch._foreach_add_(ms, us, alpha=1.0 - b1)
                 steps = torch._foreach_mul(ms, step_size_t)
@@ -130,7 +136,10 @@ class CapturableLaPropW(Optimizer):
                         p.mul_(1.0 - lr * wd)
                     v_buf.mul_(b2).addcmul_(g, g, value=1.0 - b2)
                     denom = v_buf.sqrt().mul_(bc2_inv_sqrt).add_(eps)
-                    m_buf.mul_(b1).add_(g / denom, alpha=1.0 - b1)
+                    u_val = g / denom
+                    if u_clip > 0.0:
+                        u_val = u_val.clamp(-u_clip, u_clip)
+                    m_buf.mul_(b1).add_(u_val, alpha=1.0 - b1)
                     p.add_(m_buf * step_size_t)
 
         return loss

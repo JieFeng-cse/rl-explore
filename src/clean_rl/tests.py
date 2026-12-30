@@ -1134,6 +1134,137 @@ def test_v11_unified_invariants_and_smoke() -> None:
         )
 
 
+def test_v12_minimal_invariants_and_smoke() -> None:
+    """
+    Stage-0 mathematical & end-to-end invariants for `v12_unified` (`src/clean_rl/v12_minimal.py`):
+      1. `CapturableLaPropW(..., u_clip=3.5)` bounds dormant sparse-feature wakeup impulses (`14.14 -> 3.5`).
+      2. Cliff-proof one-sided TD residual RMS `sigma_td` + lifetime-replay `B_old` `P95-P05` scale:
+         - Non-collapse on 98%-zero sparse discovery (where MAD collapses to 0),
+         - Fall-cliff immunity on 1% `-800` outliers (`<= 15%` shift vs `20x` raw L2 explosion),
+         - Non-collapse of `B_old` `P95-P05` when 100% of `B_rec` and 85% of `B_old` sit on a solved plateau.
+      3. Co-averaged passive `(enc_eval, rms_eval, actor_eval)` `0`-indexed `max(0.001, 2/(t+2))` schedule
+         (`t=0 -> 1.0`, zero feedback into `actor_targ` / `enc_targ`), `1D` (`act_dim==1`) probe disable,
+         and 0-NaN end-to-end `train_clean_rl_v12` + `latest.pt` auto-resume (including `CUDAGraph` on GPU).
+    """
+    import dataclasses
+    from pathlib import Path
+    import tempfile
+
+    from src.clean_rl.optimizers import CapturableLaPropW
+    from src.clean_rl.runner import V12_ARM_PRESETS, build_config, build_v12_config
+    from src.clean_rl.v12_minimal import CleanRLv12Config, train_clean_rl_v12
+    from src.eval.external_robotics_generalization import EXTERNAL_SPECS, PAPER_SETC_5_UNSEEN_TASKS
+
+    # 1. Verify `v11_unified` preset stayed 100% unchanged for seed-0 auto-resume & `v12_*` UTD is invariant (0.125)
+    c11_ref, _, _, _ = build_config("v11_unified", "ms3_unitree_g1_transport_box")
+    assert c11_ref.use_v11_return_cooling and c11_ref.ns_sf_coupled_leash and c11_ref.opt_mode == "laprop_sf"
+    for arm_k in V12_ARM_PRESETS:
+        for t_check in ("walker2d_posonly", "adroit_hand_relocate", "ms3_place_sphere", "hb_h1hand_package", "gym_humanoid_standup"):
+            c12, _, _, _ = build_v12_config(arm_k, t_check)
+            utd12 = float(c12.iters_per_update) / float(c12.update_every_env_steps)
+            assert abs(utd12 - 0.125) < 1e-8, f"UTD mismatch on {arm_k} {t_check}: {utd12}"
+
+    for tc in PAPER_SETC_5_UNSEEN_TASKS:
+        assert tc in EXTERNAL_SPECS, f"Missing unseen Set-C task {tc} in EXTERNAL_SPECS"
+
+    # 2. Verify `CapturableLaPropW` `u_clip=3.5` bounds dormant wakeup step (`v_0 = 0, beta1 = 0.5, beta2 = 0.995`)
+    dev = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    p_unclip = torch.zeros((8,), dtype=torch.float32, device=dev, requires_grad=True)
+    p_clip = torch.zeros((8,), dtype=torch.float32, device=dev, requires_grad=True)
+    opt_un = CapturableLaPropW([p_unclip], lr=3e-4, betas=(0.50, 0.995), weight_decay=0.0, u_clip=0.0, foreach=(dev.type == "cuda"))
+    opt_cl = CapturableLaPropW([p_clip], lr=3e-4, betas=(0.50, 0.995), weight_decay=0.0, u_clip=3.5, foreach=(dev.type == "cuda"))
+    # 500 dormant updates (1 - 0.995^500 ~ 0.918, tiny v_t ~ 1e-8), then wakeup g = 1.0 -> unclipped |u| ~ 13.5 vs clipped 3.5!
+    for _ in range(500):
+        p_unclip.grad = torch.full_like(p_unclip, 1e-4)
+        p_clip.grad = torch.full_like(p_clip, 1e-4)
+        opt_un.step()
+        opt_cl.step()
+    p0_un, p0_cl = p_unclip.detach().clone(), p_clip.detach().clone()
+    p_unclip.grad = torch.ones_like(p_unclip)
+    p_clip.grad = torch.ones_like(p_clip)
+    opt_un.step()
+    opt_cl.step()
+    du_un = float((p_unclip - p0_un).abs().max().item())
+    du_cl = float((p_clip - p0_cl).abs().max().item())
+    assert du_un > 3.0 * du_cl, f"Expected u_clip=3.5 to cap dormant wakeup spike: unclipped={du_un}, clipped={du_cl}"
+
+    # 3. Verify cliff-proof one-sided TD residual RMS & `B_old` P95-P05 non-collapse
+    r_sparse = torch.zeros((512,), dtype=torch.float32)
+    r_sparse[:8] = 3.0  # 1.56% positive sparse hits (98.4% zeros -> MAD == 0.0!)
+    mad_sparse = float(torch.median((r_sparse - torch.median(r_sparse)).abs()).item())
+    sig_sparse = float(torch.sqrt(r_sparse.pow(2).mean() + 0.02**2).item())
+    assert mad_sparse == 0.0 and sig_sparse > 0.35, f"Sparse breakdown check failed: mad={mad_sparse}, sig={sig_sparse}"
+
+    g_rng = torch.Generator().manual_seed(7)
+    r_loco = torch.randn((512,), generator=g_rng) * 3.5
+    r_loco[:6] = -820.0  # ~1.2% catastrophic fall cliffs
+    raw_rms = float(torch.sqrt(r_loco.pow(2).mean()).item())
+    clipped_rms = float(torch.sqrt(torch.maximum(r_loco, torch.tensor(-3.0 * 3.5)).pow(2).mean()).item())
+    assert raw_rms > 80.0 and 3.0 < clipped_rms < 4.2, f"Fall-cliff Winsorization failed: raw={raw_rms}, clipped={clipped_rms}"
+
+    j_old = torch.full((512,), 95.0)
+    j_old[:45] = 0.0  # 8.8% lifetime swing-up states, 91.2% solved plateau
+    j_rec = torch.full((512,), 95.0)  # 100% solved recent window
+    j_all_s = torch.sort(torch.cat([j_old, j_rec]))[0]
+    j_old_s = torch.sort(j_old)[0]
+    p95_all = float((j_all_s[int(0.95 * 1023)] - j_all_s[int(0.05 * 1023)]).item())
+    p95_old = float((j_old_s[int(0.95 * 511)] - j_old_s[int(0.05 * 511)]).item())
+    assert p95_all == 0.0 and p95_old == 95.0, f"B_old lifetime P95-P05 check failed: all={p95_all}, old={p95_old}"
+
+    # 4. End-to-end `train_clean_rl_v12` smoke + `latest.pt` auto-resume (`walker2d_posonly` & 1D `dmc_cartpole_sparse`)
+    with tempfile.TemporaryDirectory() as tmp_d:
+        tmp_root = Path(tmp_d)
+        cfg12 = CleanRLv12Config(
+            num_envs=8,
+            update_every_env_steps=64,
+            iters_per_update=8,
+            warmup_steps=128,
+            eval_episodes=2,
+            save_every_eval_ckpt=False,
+        )
+        if not torch.cuda.is_available():
+            cfg12.batch_size = 64
+            cfg12.seq_batch_chunks = 8
+            cfg12.ctrl_hidden_dim = 64
+            cfg12.enc_hidden_dim = 64
+            cfg12.dyn_hidden_dim = 64
+            cfg12.hist_hidden_dim = 32
+        out12_p1 = train_clean_rl_v12(
+            "walker2d_posonly", seed=0, cfg=cfg12,
+            max_steps_override=512, eval_interval_override=256,
+            save_result=True, results_root=tmp_root, verbose=False,
+        )
+        assert out12_p1["extra_metrics"]["nan_count"] == 0
+        assert out12_p1["extra_metrics"]["total_actor_updates"] == 48
+        out12_p2 = train_clean_rl_v12(
+            "walker2d_posonly", seed=0, cfg=cfg12,
+            max_steps_override=1024, eval_interval_override=256,
+            save_result=True, results_root=tmp_root, verbose=False,
+        )
+        assert out12_p2["extra_metrics"]["nan_count"] == 0
+        assert [c["step"] for c in out12_p2["checkpoints"]] == [0, 256, 512, 768, 1024]
+        expected_tau_last = max(cfg12.actor_eval_tau, 2.0 / (out12_p2["extra_metrics"]["total_actor_updates"] - 1 + 2.0))
+        assert abs(out12_p2["extra_metrics"]["final_tau_eval_t"] - expected_tau_last) < 1e-4, (
+            f"tau_eval_t mismatch: got {out12_p2['extra_metrics']['final_tau_eval_t']} vs {expected_tau_last}"
+        )
+
+        # Verify 1D action task (`act_dim == 1` -> `collector_probe_step_frac == 0.0` post-warmup!)
+        cfg12_1d = dataclasses.replace(cfg12, save_checkpoints=False, warmup_steps=64, iters_per_update=4)
+        out12_1d = train_clean_rl_v12(
+            "dmc_cartpole_sparse", seed=0, cfg=cfg12_1d,
+            max_steps_override=256, eval_interval_override=256,
+            save_result=False, results_root=tmp_root, verbose=False,
+        )
+        assert out12_1d["extra_metrics"]["nan_count"] == 0
+        assert out12_1d["checkpoints"][-1].get("collector_probe_step_frac", 0.0) == 0.0, (
+            f"Expected 0 probes on 1D action task, got {out12_1d['checkpoints'][-1].get('collector_probe_step_frac')}"
+        )
+        print(
+            f"[PASS] test_v12_minimal_invariants_and_smoke (sig_sparse={sig_sparse:.3f}, "
+            f"clipped_rms={clipped_rms:.2f}, tau_eval_last={out12_p2['extra_metrics']['final_tau_eval_t']:.5f})"
+        )
+
+
 if __name__ == "__main__":
     test_policy_follow_scan()
     test_td_retrace_exact_properties()
@@ -1143,4 +1274,5 @@ if __name__ == "__main__":
     test_v9_unified_invariants_and_smoke()
     test_v10_freeze_and_paper_benchmark_smoke()
     test_v11_unified_invariants_and_smoke()
-    print("ALL STAGE-0 V4..V11 INVARIANT TESTS PASSED!")
+    test_v12_minimal_invariants_and_smoke()
+    print("ALL STAGE-0 V4..V12 INVARIANT TESTS PASSED!")

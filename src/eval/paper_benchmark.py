@@ -39,6 +39,7 @@ from src.eval.external_robotics_generalization import (
     PAPER_4M_SCALING_6_TASKS,
     PAPER_SETA_19_TASKS,
     PAPER_SETB_16_HELDOUT_TASKS,
+    PAPER_SETC_5_UNSEEN_TASKS,
     register_external_runtime_hooks,
 )
 
@@ -64,6 +65,8 @@ UNBOUNDED_REF_CEILINGS: Dict[str, Tuple[float, float]] = {
     "hb_h1hand_stair": (10.0, 500.0),
     "hb_h1hand_balance_hard": (10.0, 1000.0),
     "hb_h1hand_door": (10.0, 600.0),
+    "hb_h1hand_package": (-500.0, 1500.0),
+    "gym_humanoid_standup": (33_000.0, 180_000.0),
 }
 
 
@@ -375,7 +378,14 @@ def compute_rliable_suite_metrics(
 
 
 def summarize_paper_benchmark(results_dir: Path, algos: List[str], ref_algo: Optional[str] = None) -> Dict[str, Any]:
-    eff_ref = ref_algo or ("v11_unified" if (results_dir / "v11_unified").exists() else "v10_unified")
+    if ref_algo is not None:
+        eff_ref = ref_algo
+    elif (results_dir / "v12_unified").exists():
+        eff_ref = "v12_unified"
+    elif (results_dir / "v11_unified").exists():
+        eff_ref = "v11_unified"
+    else:
+        eff_ref = "v10_unified"
     summary = {
         "timestamp_sec": round(time.time(), 1),
         "results_dir": str(results_dir),
@@ -386,9 +396,19 @@ def summarize_paper_benchmark(results_dir: Path, algos: List[str], ref_algo: Opt
         "set_b_16_heldout_rliable": compute_rliable_suite_metrics(
             algos, list(PAPER_SETB_16_HELDOUT_TASKS), results_dir, ref_algo=eff_ref, min_budget_mode="paper"
         ),
+        "set_c_5_unseen_rliable": compute_rliable_suite_metrics(
+            algos, list(PAPER_SETC_5_UNSEEN_TASKS), results_dir, ref_algo=eff_ref, min_budget_mode="paper"
+        ),
         "all_35_combined_rliable": compute_rliable_suite_metrics(
             algos,
             list(PAPER_SETA_19_TASKS) + list(PAPER_SETB_16_HELDOUT_TASKS),
+            results_dir,
+            ref_algo=eff_ref,
+            min_budget_mode="paper",
+        ),
+        "all_40_combined_rliable": compute_rliable_suite_metrics(
+            algos,
+            list(PAPER_SETA_19_TASKS) + list(PAPER_SETB_16_HELDOUT_TASKS) + list(PAPER_SETC_5_UNSEEN_TASKS),
             results_dir,
             ref_algo=eff_ref,
             min_budget_mode="paper",

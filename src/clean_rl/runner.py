@@ -17,6 +17,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from src.clean_rl.config import CleanRLConfig
 from src.clean_rl.trainer import train_clean_rl
+from src.clean_rl.v12_minimal import CleanRLv12Config, train_clean_rl_v12
 from src.eval import protocol
 
 ROOT = Path("/data/jiefeng/agent-exploration/rl")
@@ -1014,6 +1015,55 @@ ARM_PRESETS.update(
     }
 )
 
+# =========================================================================
+# Wave 12 (`v12_unified` Minimalist Dual-Time-Scale Interaction Learner):
+#   - Self-contained ~580-line `src/clean_rl/v12_minimal.py` (`CleanRLv12Config` + `train_clean_rl_v12`),
+#     deleting ~118 benchmark-fitted heuristic constants across NS-SF, 21-constant return gate, `w_agpi`,
+#     `MAD` + 3 floors, `StationaryRND`, `use_pose_stag_filter`, `veto_cnt` escape, and 4,096-row HOP-CV.
+#   - ZERO per-task hyperparameter switches across all 35 Set-A/B tasks + 5 unseen Held-Out Set-C tasks!
+# =========================================================================
+V12_ARM_PRESETS: Dict[str, Dict[str, Any]] = {
+    "v12_unified": {},
+    "v12_no_eval_ema": {"actor_eval_tau": 0.0},
+    "v12_no_subspace_probes": {"probe_worker_frac": 0.0},
+    "v12_no_bregman_pull": {"gae_breg_coef": 0.0},
+    "v12_no_mve": {"use_mve": False},
+    "v12_td1": {"use_multistep_td": False},
+}
+ARM_PRESETS.update({k: dict(v) for k, v in V12_ARM_PRESETS.items()})
+
+
+def build_v12_config(arm: str, task: str, algo_name: str | None = None) -> Tuple[CleanRLv12Config, int | None, int | None, int]:
+    """Return `(cfg_v12, budget_override, eval_interval_override, num_envs)` with IDENTICAL UTD (0.125) across all tasks."""
+    assert arm in V12_ARM_PRESETS, f"Unknown v12 arm={arm}. Available: {list(V12_ARM_PRESETS.keys())}"
+    kw = dict(V12_ARM_PRESETS[arm])
+    kw["algo_name"] = algo_name or arm
+
+    base_utd = 2.0 / 16.0  # 0.125 actor/WM updates per env step, 0.50 critic updates per env step
+    if task.startswith("ms3_"):
+        n_envs = 256
+        budget_ov: Optional[int] = 2_000_000
+        eval_ov: Optional[int] = 250_000
+    elif task.startswith("adroit_"):
+        n_envs = 64
+        budget_ov = 2_000_000
+        eval_ov = 250_000
+    elif task in ("dmc_dog_run", "dmc_humanoid_run") or task.startswith(("dmc_dog_", "hb_")):
+        n_envs = 32
+        budget_ov = 1_000_000
+        eval_ov = 100_000
+    else:
+        n_envs = 32
+        budget_ov = None
+        eval_ov = None
+
+    upd_every = max(n_envs, 128)
+    iters_upd = max(1, int(round(upd_every * base_utd)))
+    kw["num_envs"] = n_envs
+    kw["update_every_env_steps"] = upd_every
+    kw["iters_per_update"] = iters_upd
+    return CleanRLv12Config(**kw), budget_ov, eval_ov, n_envs
+
 
 def build_config(arm: str, task: str, algo_name: str | None = None) -> Tuple[CleanRLConfig, int | None, int | None, int]:
     """Return (cfg, budget_override, eval_interval_override, num_envs) with IDENTICAL UTD across all tasks."""
@@ -1052,10 +1102,11 @@ def build_config(arm: str, task: str, algo_name: str | None = None) -> Tuple[Cle
     return CleanRLConfig(**kw), budget_ov, eval_ov, n_envs
 
 
-def _configs_match(saved_cfg: Any, target_cfg: CleanRLConfig) -> bool:
+def _configs_match(saved_cfg: Any, target_cfg: CleanRLConfig | CleanRLv12Config) -> bool:
     if not isinstance(saved_cfg, dict):
         return False
-    return {**asdict(CleanRLConfig()), **saved_cfg} == asdict(target_cfg)
+    base_cls = CleanRLv12Config if isinstance(target_cfg, CleanRLv12Config) else CleanRLConfig
+    return {**asdict(base_cls()), **saved_cfg} == asdict(target_cfg)
 
 
 def run_worker(
@@ -1077,10 +1128,15 @@ def run_worker(
     from src.eval.external_robotics_2m_benchmark import StandardizedGPUBatchEnv
     from src.eval.external_robotics_generalization import EXTERNAL_SPECS, register_external_runtime_hooks
 
+    is_v12 = arm in V12_ARM_PRESETS
     is_ext = (task in EXTERNAL_SPECS) or task.startswith(("ms3_", "adroit_", "dmc_dog_", "dmc_humanoid_run", "hb_"))
     if is_ext:
         register_external_runtime_hooks()
-    cfg, bud_ov, ev_ov, n_envs = build_config(arm, task, algo_name)
+    cfg: CleanRLConfig | CleanRLv12Config
+    if is_v12:
+        cfg, bud_ov, ev_ov, n_envs = build_v12_config(arm, task, algo_name)
+    else:
+        cfg, bud_ov, ev_ov, n_envs = build_config(arm, task, algo_name)
     if budget_override is not None:
         bud_ov = int(budget_override)
     if eval_interval_override is not None:
@@ -1110,22 +1166,37 @@ def run_worker(
         return
 
     try:
-        if is_ext or arm.startswith(("v4_", "v5_", "v6_", "v7_", "v8_", "v9_", "v10_", "v11_")):
+        if is_v12 or is_ext or arm.startswith(("v4_", "v5_", "v6_", "v7_", "v8_", "v9_", "v10_", "v11_")):
             batch_env = StandardizedGPUBatchEnv(task, num_envs=n_envs, base_seed=seed * 10_000 + 1)
         else:
             batch_env = None
 
-        train_clean_rl(
-            task_id=task,
-            seed=seed,
-            cfg=cfg,
-            max_steps_override=bud_ov,
-            eval_interval_override=ev_ov,
-            save_result=True,
-            results_root=results_dir,
-            verbose=True,
-            batch_env=batch_env,
-        )
+        if is_v12:
+            assert isinstance(cfg, CleanRLv12Config)
+            train_clean_rl_v12(
+                task_id=task,
+                seed=seed,
+                cfg=cfg,
+                max_steps_override=bud_ov,
+                eval_interval_override=ev_ov,
+                save_result=True,
+                results_root=results_dir,
+                verbose=True,
+                batch_env=batch_env,
+            )
+        else:
+            assert isinstance(cfg, CleanRLConfig)
+            train_clean_rl(
+                task_id=task,
+                seed=seed,
+                cfg=cfg,
+                max_steps_override=bud_ov,
+                eval_interval_override=ev_ov,
+                save_result=True,
+                results_root=results_dir,
+                verbose=True,
+                batch_env=batch_env,
+            )
     finally:
         try:
             fcntl.flock(lock_fh.fileno(), fcntl.LOCK_UN)
@@ -1261,12 +1332,14 @@ def launch_suite(
             try:
                 ns: Dict[str, Any] = {}
                 exec(Path(__file__).read_text(), ns)
+                if "V12_ARM_PRESETS" in ns and isinstance(ns["V12_ARM_PRESETS"], dict):
+                    V12_ARM_PRESETS.update(ns["V12_ARM_PRESETS"])
                 if "ARM_PRESETS" in ns and isinstance(ns["ARM_PRESETS"], dict):
                     ARM_PRESETS.update(ns["ARM_PRESETS"])
             except Exception:
                 pass
         try:
-            cfg, bud_ov, _, _ = build_config(a, t)
+            cfg, bud_ov, _, _ = build_v12_config(a, t) if a in V12_ARM_PRESETS else build_config(a, t)
             target_b = bud_ov if bud_ov is not None else protocol.TASK_SPECS[t].budget_steps
         except Exception as e:
             print(f"[HotQueue Reject] Invalid job ({a}, {t}, s{s}): {e}", flush=True)

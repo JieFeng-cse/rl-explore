@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import argparse
 from dataclasses import dataclass
+import fcntl
 import glob
 import json
 import os
@@ -35,6 +36,7 @@ from src.eval.external_robotics_generalization import (
     PAPER_4M_SCALING_6_TASKS,
     PAPER_SETA_19_TASKS,
     PAPER_SETB_16_HELDOUT_TASKS,
+    PAPER_SETC_5_UNSEEN_TASKS,
 )
 from src.eval.paper_benchmark import (
     EXTERNAL_BASELINES,
@@ -71,6 +73,8 @@ def estimate_job_vram_mb(algo: str, task: str, horizon_mode: str) -> Tuple[int, 
             "dmc_humanoid_walk",
         ):
             return 16_500, True
+        if task == "gym_humanoid_standup":
+            return 12_000, False
         return 9_500, False
     # External baselines (n_envs=64 on ms3_*, 32 on adroit_*, 16 otherwise)
     if task.startswith("ms3_"):
@@ -90,6 +94,21 @@ def is_job_cached(job: BenchJob) -> bool:
         return bool(d.get("checkpoints") and int(d["checkpoints"][-1]["step"]) >= bud)
     except Exception:
         return False
+
+
+def is_job_locked(job: BenchJob) -> bool:
+    lock_path = job.results_dir / ".locks" / f"{job.algo}__{job.task}__seed{job.seed}.lock"
+    if not lock_path.exists():
+        return False
+    fh = open(lock_path, "a+")
+    try:
+        fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+        return False
+    except BlockingIOError:
+        return True
+    finally:
+        fh.close()
 
 
 def build_phased_publication_queue(
@@ -127,7 +146,6 @@ def build_phased_publication_queue(
         if not is_job_cached(jb):
             jobs.append(jb)
 
-    # Tier 0: Immediate Slowdown/Failure Validation & Guard Tasks + Full Set-B for `primary_algo` (seeds 0..2)
     diag_priority_a = (
         "mw_peg_insert",
         "mw_assembly",
@@ -140,6 +158,100 @@ def build_phased_publication_queue(
         "ms3_unitree_g1_place_apple",
         "adroit_hand_door",
     )
+    ordered_baselines = (
+        "simbav2_sac_m_hist16_ar1",
+        "mrq",
+        "simbav2_sac_m",
+        "ppo_hist16",
+        "ppo_gae",
+    )
+
+    if phase == "v11_1seed_then_v12":
+        v12_algo = "v12_unified" if primary_algo == "v11_unified" else primary_algo
+        # Tier 0: Finish 1 seed (`seed 0` ONLY) of `v11_unified` across ALL 35 Set-A/B tasks (auto-resumes latest.pt!).
+        for t in diag_priority_a:
+            _add("v11_unified", t, 0, "paper", tier=0)
+        for t in PAPER_SETB_16_HELDOUT_TASKS:
+            _add("v11_unified", t, 0, "paper", tier=0)
+        for t in PAPER_SETA_19_TASKS:
+            _add("v11_unified", t, 0, "paper", tier=0)
+
+        # Tier 1: `v12_algo` (`v12_unified`) `seed 0` across ALL 40 tasks (35 Set A/B + 5 Unseen Set C)!
+        for t in diag_priority_a:
+            _add(v12_algo, t, 0, "paper", tier=1)
+        for t in PAPER_SETC_5_UNSEEN_TASKS:
+            _add(v12_algo, t, 0, "paper", tier=1)
+        for t in PAPER_SETB_16_HELDOUT_TASKS:
+            _add(v12_algo, t, 0, "paper", tier=1)
+        for t in PAPER_SETA_19_TASKS:
+            _add(v12_algo, t, 0, "paper", tier=1)
+
+        # Tier 2: `v12_algo` (`v12_unified`) `seeds 1, 2` across ALL 40 tasks -> 120 full 3-seed runs!
+        for s in (1, 2):
+            for t in diag_priority_a:
+                _add(v12_algo, t, s, "paper", tier=2)
+            for t in PAPER_SETC_5_UNSEEN_TASKS:
+                _add(v12_algo, t, s, "paper", tier=2)
+            for t in PAPER_SETB_16_HELDOUT_TASKS:
+                _add(v12_algo, t, s, "paper", tier=2)
+            for t in PAPER_SETA_19_TASKS:
+                _add(v12_algo, t, s, "paper", tier=2)
+
+        # Tier 3: Orthogonal `v12_*` minimal leave-one-out ablations (`seeds 0..2`)
+        v12_ablation_plan: List[Tuple[str, Tuple[str, ...], Tuple[int, ...]]] = [
+            (
+                "v12_no_eval_ema",
+                ("walker2d_posonly", "dmc_dog_trot", "humanoid", "ms3_unitree_g1_place_apple", "ms3_unitree_g1_transport_box", "adroit_hand_relocate"),
+                (0, 1, 2),
+            ),
+            (
+                "v12_no_subspace_probes",
+                ("ms3_unitree_g1_transport_box", "adroit_hand_relocate", "mw_assembly", "mw_peg_insert", "ms3_place_sphere", "walker2d_posonly"),
+                (0, 1, 2),
+            ),
+            (
+                "v12_no_bregman_pull",
+                ("ms3_unitree_g1_transport_box", "ms3_unitree_g1_place_apple", "mw_assembly", "mw_peg_insert", "dmc_acrobot_swingup", "walker2d_posonly"),
+                (0, 1, 2),
+            ),
+            (
+                "v12_no_mve",
+                ("humanoid", "walker2d_posonly", "hopper_delayed50", "halfcheetah_latentphys", "mw_peg_insert", "ms3_unitree_g1_transport_box"),
+                (0, 1, 2),
+            ),
+            (
+                "v12_td1",
+                ("hopper_delayed50", "dmc_cartpole_sparse", "ant_posonly_delayed20", "walker2d_posonly", "adroit_hand_door", "ms3_stack_cube"),
+                (0, 1, 2),
+            ),
+        ]
+        for arm_v12, tasks_v12, seeds_v12 in v12_ablation_plan:
+            if arm_v12 in ARM_PRESETS:
+                for s in seeds_v12:
+                    for t in tasks_v12:
+                        _add(arm_v12, t, s, "paper", tier=3)
+
+        # Tier 4: External Reviewer-Proof Single-Config Baselines across Set-C (5) + Set-B (16) + Set-A (19) (seeds 0..2)
+        all_40_tasks = list(PAPER_SETC_5_UNSEEN_TASKS) + list(PAPER_SETB_16_HELDOUT_TASKS) + list(PAPER_SETA_19_TASKS)
+        for s in (0, 1, 2):
+            for b_algo in ordered_baselines:
+                for t in all_40_tasks:
+                    _add(b_algo, t, s, "paper", tier=4)
+
+        # Tier 5: 4M Extended-Horizon Scaling Study + Seeds 3 & 4 Backstop
+        scale_4m_dir = results_dir / "scaling_4m"
+        for s in (0, 1, 2):
+            for t in PAPER_4M_SCALING_6_TASKS:
+                for a_4m in (v12_algo, "simbav2_sac_m_hist16_ar1", "mrq", "ppo_gae"):
+                    _add(a_4m, t, s, "scaling_4m", tier=5, res_d=scale_4m_dir)
+        for s in (3, 4):
+            for t in all_40_tasks:
+                _add(v12_algo, t, s, "paper", tier=5)
+            for b_algo in ordered_baselines:
+                for t in all_40_tasks:
+                    _add(b_algo, t, s, "paper", tier=5)
+        return jobs
+
     for s in (0, 1, 2):
         for t in diag_priority_a:
             _add(primary_algo, t, s, "paper", tier=0)
@@ -195,14 +307,6 @@ def build_phased_publication_queue(
             (0, 1, 2),
         ),
     ]
-
-    ordered_baselines = (
-        "simbav2_sac_m_hist16_ar1",
-        "mrq",
-        "simbav2_sac_m",
-        "ppo_hist16",
-        "ppo_gae",
-    )
 
     if phase == "v11_then_simplify":
         for arm_s, tasks_s, seeds_s in v11_simplify_and_attrib_plan:
@@ -413,8 +517,10 @@ def run_daemon(
         f"[Paper Daemon ({primary_algo})] Initialized {total_jobs} jobs (heavy={len(heavy_q)}, light/baseline={len(light_q)}) "
         f"exclusively on GPUs {ALLOWED_GPUS} (mps={sorted(mps_dirs.keys())}, results={results_dir})"
     )
-    all_v10_v11_arms = sorted(k for k in ARM_PRESETS if k.startswith(("v10_", "v11_")))
-    summary_algos = list(dict.fromkeys([primary_algo, "v11_unified", "v10_unified", *EXTERNAL_BASELINES, *all_v10_v11_arms]))
+    all_v10_to_v12_arms = sorted(k for k in ARM_PRESETS if k.startswith(("v10_", "v11_", "v12_")))
+    summary_algos = list(
+        dict.fromkeys([primary_algo, "v12_unified", "v11_unified", "v10_unified", *EXTERNAL_BASELINES, *all_v10_to_v12_arms])
+    )
     if total_jobs == 0:
         summarize_paper_benchmark(results_dir, summary_algos, ref_algo=primary_algo)
         return
@@ -528,10 +634,13 @@ def run_daemon(
             # Prefer filling up to `eff_max_heavy` heavy jobs first when sufficient VRAM is free!
             if heavy_q and tot_hvy < eff_max_heavy:
                 idx_h = 0
-                while idx_h < min(len(heavy_q), 32):
+                while idx_h < min(len(heavy_q), 96):
                     cand = heavy_q[idx_h]
                     if is_job_cached(cand):
                         heavy_q.pop(idx_h)
+                        continue
+                    if is_job_locked(cand):
+                        idx_h += 1
                         continue
                     if eff_free_mb >= cand.need_mb:
                         picked = heavy_q.pop(idx_h)
@@ -541,10 +650,13 @@ def run_daemon(
             # Co-pack light v10_unified / external baseline / ablation jobs into remaining 6-25 GiB headroom!
             if picked is None and light_q:
                 idx_l = 0
-                while idx_l < min(len(light_q), 48):
+                while idx_l < min(len(light_q), 96):
                     cand = light_q[idx_l]
                     if is_job_cached(cand):
                         light_q.pop(idx_l)
+                        continue
+                    if is_job_locked(cand):
+                        idx_l += 1
                         continue
                     if eff_free_mb >= cand.need_mb:
                         picked = light_q.pop(idx_l)
@@ -618,8 +730,13 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--results-dir", type=str, default=str(PAPER_RESULTS_ROOT))
     ap.add_argument("--log-dir", type=str, default=str(ROOT / "logs" / "paper_v10_benchmark"))
-    ap.add_argument("--primary-algo", type=str, default="v11_unified")
-    ap.add_argument("--phase", type=str, default="v11_then_simplify", choices=["v11_then_simplify", "full_publication"])
+    ap.add_argument("--primary-algo", type=str, default="v12_unified")
+    ap.add_argument(
+        "--phase",
+        type=str,
+        default="v11_1seed_then_v12",
+        choices=["v11_1seed_then_v12", "v11_then_simplify", "full_publication"],
+    )
     ap.add_argument("--max-procs-per-gpu", type=int, default=5)
     ap.add_argument("--max-heavy-per-gpu", type=int, default=2)
     ap.add_argument("--dry-run", action="store_true")
