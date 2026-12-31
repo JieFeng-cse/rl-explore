@@ -1012,6 +1012,19 @@ ARM_PRESETS.update(
             "z0_tether_coef": 0.0,
             "use_enc_proj": False,
         },
+        # Step-1 Reverse Attribution Arms (`doc/2026-12-31_v12_attribution_plan_audit.md` §4.2, §6):
+        "v11_rev_A_actor_div_only": {
+            **_V11_SIMPLE_UNIFIED,
+            "use_v12_actor_denom_only": True,
+        },
+        "v11_with_v12_divisor": {
+            **_V11_SIMPLE_UNIFIED,
+            "use_v12_divisor": True,
+        },
+        "v11_timer_probes": {
+            **_V11_SIMPLE_UNIFIED,
+            "use_equil_subspace_probes": False,
+        },
     }
 )
 
@@ -1029,6 +1042,35 @@ V12_ARM_PRESETS: Dict[str, Dict[str, Any]] = {
     "v12_no_bregman_pull": {"gae_breg_coef": 0.0},
     "v12_no_mve": {"use_mve": False},
     "v12_td1": {"use_multistep_td": False},
+    # Wave-1 Pure Single-Change Attribution Arms + `ALL` Sufficiency Arm (`doc/2026-12-31_v12_attribution_plan_audit.md` §4-§6):
+    "v12_attr_A_actor_div_only": {"divisor_mode": "v11_actor_only"},
+    "v12_attr_A_v11_divisor": {"divisor_mode": "v11_all_places"},
+    "v12_attr_B2_probes_off_5050": {"probe_worker_frac": 0.0, "clean_worker_frac": 0.50},
+    "v12_attr_C1_actor_lr45": {"actor_lr_scale": 1.50},
+    "v12_attr_C2_prox003": {"actor_prox_coef": 0.03},
+    "v12_attr_E2_live_collector": {"collect_with_live_actor": True},
+    "v12_attr_F_rms_winsor8": {"rms_outlier_sigma": 8.0},
+    "v12_attr_AF_div_and_rms8": {"divisor_mode": "v11_actor_only", "rms_outlier_sigma": 8.0},
+    "v12_attr_F2_rec_min384": {"recent_min_per_env": 384},
+    "v12_attr_G1_hop_cv": {"use_hop_cv_only": True},
+    "v12_attr_G2_trace_cut": {"use_v11_trace_cut_only": True},
+    "v12_attr_G_v11_td_lambda": {"use_v11_td_lambda": True},
+    "v12_attr_H_ent_neg070": {"target_entropy_per_dim": -0.70},
+    "v12_attr_N_twosided_sigma": {"use_twosided_sigma_td": True},
+    "v12_attr_eps1e8_actor": {"actor_opt_eps": 1e-8},
+    "v12_attr_ALL": {
+        "divisor_mode": "v11_all_places",
+        "probe_worker_frac": 0.0,
+        "clean_5050_when_probes_capable": True,
+        "actor_lr_scale": 1.50,
+        "actor_prox_coef": 0.03,
+        "collect_with_live_actor": True,
+        "rms_outlier_sigma": 8.0,
+        "recent_min_per_env": 384,
+        "use_v11_td_lambda": True,
+        "use_v11_target_entropy": True,
+        "use_twosided_sigma_td": True,
+    },
 }
 ARM_PRESETS.update({k: dict(v) for k, v in V12_ARM_PRESETS.items()})
 

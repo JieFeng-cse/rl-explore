@@ -59,6 +59,8 @@ class BenchJob:
     need_mb: int
     is_heavy: bool
     results_dir: Path
+    budget_override: Optional[int] = None
+    eval_interval_override: Optional[int] = None
 
 
 def estimate_job_vram_mb(algo: str, task: str, horizon_mode: str) -> Tuple[int, bool]:
@@ -85,15 +87,19 @@ def estimate_job_vram_mb(algo: str, task: str, horizon_mode: str) -> Tuple[int, 
 
 
 def is_job_cached(job: BenchJob) -> bool:
-    bud, _ = get_paper_task_budget(job.task, horizon_mode=job.horizon_mode)
+    def_bud, _ = get_paper_task_budget(job.task, horizon_mode=job.horizon_mode)
+    bud = int(job.budget_override) if job.budget_override is not None else def_bud
     out_f = job.results_dir / job.algo / f"{job.task}_seed{job.seed}.json"
     if not out_f.exists():
         return False
     try:
         d = json.loads(out_f.read_text())
-        return bool(d.get("checkpoints") and int(d["checkpoints"][-1]["step"]) >= bud)
+        if not (d.get("checkpoints") and int(d["checkpoints"][-1]["step"]) >= bud):
+            return False
     except Exception:
         return False
+    # Also respect main `results/paper_v10_benchmark` cache when a shortened Wave-1 budget is already covered by a full 1M/2M run!
+    return True
 
 
 def is_job_locked(job: BenchJob) -> bool:
@@ -125,10 +131,19 @@ def build_phased_publication_queue(
       - Tier 3+: External baselines, `v10_*` ablations, and `4M` scaling backstop so GPUs 0..3 never go idle.
     """
     jobs: List[BenchJob] = []
-    seen: set[Tuple[str, str, int, str]] = set()
+    seen: set[Tuple[str, str, int, str, Optional[int]]] = set()
 
-    def _add(algo: str, task: str, seed: int, horizon_mode: str, tier: int, res_d: Path = results_dir) -> None:
-        key = (algo, task, seed, horizon_mode)
+    def _add(
+        algo: str,
+        task: str,
+        seed: int,
+        horizon_mode: str,
+        tier: int,
+        res_d: Path = results_dir,
+        bud_ov: Optional[int] = None,
+        ev_ov: Optional[int] = None,
+    ) -> None:
+        key = (algo, task, seed, str(res_d), bud_ov)
         if key in seen:
             return
         seen.add(key)
@@ -142,8 +157,23 @@ def build_phased_publication_queue(
             need_mb=need_mb,
             is_heavy=is_hvy,
             results_dir=res_d,
+            budget_override=bud_ov,
+            eval_interval_override=ev_ov,
         )
-        if not is_job_cached(jb):
+        # Skip if already satisfied in either `res_d` or full-horizon `results_dir`!
+        full_jb = BenchJob(
+            algo=algo,
+            task=task,
+            seed=seed,
+            horizon_mode=horizon_mode,
+            tier=tier,
+            need_mb=need_mb,
+            is_heavy=is_hvy,
+            results_dir=results_dir,
+            budget_override=bud_ov,
+            eval_interval_override=ev_ov,
+        )
+        if not is_job_cached(jb) and not is_job_cached(full_jb):
             jobs.append(jb)
 
     diag_priority_a = (
@@ -165,6 +195,80 @@ def build_phased_publication_queue(
         "ppo_hist16",
         "ppo_gae",
     )
+
+    if phase == "wave1_v12_attribution":
+        # =====================================================================
+        # Wave 1 Focused Attribution (`doc/2026-12-31_v12_attribution_plan_audit.md` §6):
+        #   - Zero edits to `suite.py`, `protocol.py`, or `paper_benchmark.py`; shortened attribution budgets
+        #     use `--budget-override` into isolated subdirs (`wave1_500k`, `wave1_1m`).
+        #   1. `v11_unified` & `v12_unified`, 8 seeds each (`s0..7`) on `dmc_humanoid_walk` @ 500k (`s0` cached @ 1M).
+        #   2. `v12_attr_ALL` (all restorations together), 3 seeds (`s0..2`) on `dmc_humanoid_walk` @ 500k,
+        #      `dmc_acrobot_swingup` @ 1M, and `ms3_allegro_rotate_cube` @ 1M.
+        #   3. Allegro @ 1M: `v12_attr_A_actor_div_only` (3s), `v12_attr_F_rms_winsor8` (1s),
+        #      `v12_attr_AF_div_and_rms8` (1s), `v12_attr_N_twosided_sigma` (1s), `v11_rev_A_actor_div_only` (1s).
+        #   4. Acrobot @ 1M: `C1` (3s), `C2` (3s), `B2` (3s), `D` (`v12_td1`, 3s), `G1` (3s), `G2` (3s) + 5-seed baselines.
+        #   5. Hopper @ 500k: `v11_unified` & `v12_unified` `s3,4` (to 5 seeds) + `v12_no_subspace_probes` `s0,1`.
+        # =====================================================================
+        w1_500k_dir = results_dir / "wave1_500k"
+        w1_1m_dir = results_dir / "wave1_1m"
+
+        # Tier 0: 8-seed `dmc_humanoid_walk` @ 500k + 3-seed `v12_attr_ALL` sufficiency check + 5-seed Hopper/Acrobot baselines
+        for s_h in range(8):
+            _add("v11_unified", "dmc_humanoid_walk", s_h, "paper", tier=0, res_d=w1_500k_dir, bud_ov=500_000, ev_ov=25_000)
+            _add("v12_unified", "dmc_humanoid_walk", s_h, "paper", tier=0, res_d=w1_500k_dir, bud_ov=500_000, ev_ov=25_000)
+        for s_all in (0, 1, 2):
+            _add("v12_attr_ALL", "dmc_humanoid_walk", s_all, "paper", tier=0, res_d=w1_500k_dir, bud_ov=500_000, ev_ov=25_000)
+            _add("v12_attr_ALL", "dmc_acrobot_swingup", s_all, "paper", tier=0)
+            _add("v12_attr_ALL", "ms3_allegro_rotate_cube", s_all, "paper", tier=0, res_d=w1_1m_dir, bud_ov=1_000_000, ev_ov=100_000)
+        for s_hop in (3, 4):
+            _add("v11_unified", "hopper_delayed50", s_hop, "paper", tier=0)
+            _add("v12_unified", "hopper_delayed50", s_hop, "paper", tier=0)
+        for s_acr in (2, 3, 4):
+            _add("v11_unified", "dmc_acrobot_swingup", s_acr, "paper", tier=0)
+        for s_acr12 in (3, 4):
+            _add("v12_unified", "dmc_acrobot_swingup", s_acr12, "paper", tier=0)
+
+        # Tier 1: Pure single-change Wave-1 arms on Allegro @ 1M, Acrobot @ 1M, and Hopper @ 500k
+        for s_a in (0, 1, 2):
+            _add(
+                "v12_attr_A_actor_div_only",
+                "ms3_allegro_rotate_cube",
+                s_a,
+                "paper",
+                tier=1,
+                res_d=w1_1m_dir,
+                bud_ov=1_000_000,
+                ev_ov=100_000,
+            )
+        for arm_alg1 in (
+            "v12_attr_F_rms_winsor8",
+            "v12_attr_AF_div_and_rms8",
+            "v12_attr_N_twosided_sigma",
+            "v11_rev_A_actor_div_only",
+        ):
+            _add(arm_alg1, "ms3_allegro_rotate_cube", 0, "paper", tier=1, res_d=w1_1m_dir, bud_ov=1_000_000, ev_ov=100_000)
+
+        for s_hb in (0, 1):
+            _add("v12_no_subspace_probes", "hopper_delayed50", s_hb, "paper", tier=1)
+
+        for s_ac in (0, 1, 2):
+            for arm_ac in (
+                "v12_attr_C1_actor_lr45",
+                "v12_attr_C2_prox003",
+                "v12_attr_B2_probes_off_5050",
+                "v12_td1",
+                "v12_attr_G1_hop_cv",
+                "v12_attr_G2_trace_cut",
+            ):
+                _add(arm_ac, "dmc_acrobot_swingup", s_ac, "paper", tier=1)
+
+        # Tier 2+: External Reviewer-Proof Paper Baselines across all 40 tasks (`seeds 0..2`) so GPUs 0-3 never idle
+        all_40_tasks = list(PAPER_SETC_5_UNSEEN_TASKS) + list(PAPER_SETB_16_HELDOUT_TASKS) + list(PAPER_SETA_19_TASKS)
+        for s in (0, 1, 2):
+            for b_algo in ordered_baselines:
+                for t in all_40_tasks:
+                    _add(b_algo, t, s, "paper", tier=2 + s)
+        return jobs
 
     if phase == "v11_1seed_then_v12":
         v12_algo = "v12_unified" if primary_algo == "v11_unified" else primary_algo
@@ -695,7 +799,13 @@ def run_daemon(
                 "--results-dir",
                 str(picked.results_dir),
             ]
+            if picked.budget_override is not None:
+                cmd.extend(["--budget-override", str(picked.budget_override)])
+            if picked.eval_interval_override is not None:
+                cmd.extend(["--eval-interval-override", str(picked.eval_interval_override)])
             tag_h = f"__{picked.horizon_mode}" if picked.horizon_mode != "paper" else ""
+            if picked.budget_override is not None:
+                tag_h += f"__b{picked.budget_override // 1000}k"
             lf_path = log_dir / f"{picked.algo}__{picked.task}__s{picked.seed}{tag_h}.log"
             f_log = open(lf_path, "w")
             proc = subprocess.Popen(cmd, cwd=str(ROOT), env=env, stdout=f_log, stderr=subprocess.STDOUT)
@@ -734,8 +844,8 @@ if __name__ == "__main__":
     ap.add_argument(
         "--phase",
         type=str,
-        default="v11_1seed_then_v12",
-        choices=["v11_1seed_then_v12", "v11_then_simplify", "full_publication"],
+        default="wave1_v12_attribution",
+        choices=["wave1_v12_attribution", "v11_1seed_then_v12", "v11_then_simplify", "full_publication"],
     )
     ap.add_argument("--max-procs-per-gpu", type=int, default=5)
     ap.add_argument("--max-heavy-per-gpu", type=int, default=2)

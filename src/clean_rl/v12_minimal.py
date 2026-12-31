@@ -26,6 +26,7 @@ import json
 import math
 import os
 from pathlib import Path
+import random
 import signal
 import threading
 import time
@@ -155,6 +156,21 @@ class CleanRLv12Config:
     save_every_eval_ckpt: bool = False
     auto_resume_ckpt: bool = True
 
+    # 8. Step-1 Controlled Single-Change Attribution Toggles (all default to exact v12_unified)
+    divisor_mode: str = "v12_perc_old"  # "v12_perc_old" | "v11_actor_only" | "v11_all_places"
+    actor_lr_scale: float = 1.0
+    actor_opt_eps: float = 0.0  # <=0 uses opt_eps; >0 overrides actor_opt eps ONLY
+    collect_with_live_actor: bool = False
+    rms_outlier_sigma: float = 0.0
+    recent_min_per_env: int = 0
+    use_hop_cv_only: bool = False
+    use_v11_trace_cut_only: bool = False
+    use_v11_td_lambda: bool = False
+    use_twosided_sigma_td: bool = False
+    use_v11_target_entropy: bool = False
+    clean_5050_when_probes_capable: bool = False
+    eval_live_actor: bool = True
+
 
 def eval_critic_v12(
     critic: TwinDistributionalCritic,
@@ -261,6 +277,9 @@ def train_clean_rl_v12(
 ) -> Dict[str, Any]:
     assert cfg.history_len == 16, f"v12 dilated [1,2,4] stem requires history_len=16, got {cfg.history_len}"
     assert cfg.retrace_horizon >= 4, f"retrace_horizon must be >= 4, got {cfg.retrace_horizon}"
+    assert cfg.divisor_mode in ("v12_perc_old", "v11_actor_only", "v11_all_places", "v11_min_perc_3mad"), (
+        f"Unknown divisor_mode={cfg.divisor_mode!r}"
+    )
 
     torch.set_num_threads(1)
     torch.backends.cuda.matmul.allow_tf32 = True
@@ -380,7 +399,11 @@ def train_clean_rl_v12(
     enc_bound_caps = build_encoder_bounded_caps(encoder, mult=cfg.row_norm_mult, min_cap=0.0)
 
     log_alpha = nn.Parameter(torch.tensor([math.log(cfg.init_alpha)], dtype=torch.float32, device=device))
-    targ_ent_per_dim = float(cfg.target_entropy_per_dim)
+    targ_ent_per_dim = (
+        max(-0.56 - 0.06 * math.log(float(act_dim)), -0.70)
+        if cfg.use_v11_target_entropy
+        else float(cfg.target_entropy_per_dim)
+    )
 
     stem_params = encoder.stem_parameters()
     stem_ids = {id(p) for p in stem_params}
@@ -410,11 +433,12 @@ def train_clean_rl_v12(
         weight_decay=cfg.weight_decay,
         foreach=use_fe,
     )
+    eff_actor_eps = float(cfg.actor_opt_eps) if float(cfg.actor_opt_eps) > 0.0 else float(cfg.opt_eps)
     actor_opt = CapturableLaPropW(
         actor_params,
-        lr=cfg.lr,
+        lr=cfg.lr * cfg.actor_lr_scale,
         betas=(cfg.actor_opt_beta1, cfg.opt_beta2),
-        eps=cfg.opt_eps,
+        eps=eff_actor_eps,
         weight_decay=cfg.weight_decay,
         u_clip=cfg.actor_u_clip,
         foreach=use_fe,
@@ -431,7 +455,12 @@ def train_clean_rl_v12(
     eval_all_t = enc_eval_p_t + actor_eval_p_t + (obs_mean_eval, obs_var_eval, delta_sq_eval)
     targ_all_t = enc_tp_t + actor_targ_p_t + (obs_mean_targ, obs_var_targ, delta_sq_targ)
 
-    recent_win_per_env = max(H_ret, 64, (cfg.recent_window_total_steps + N_envs - 1) // N_envs)
+    recent_win_per_env = max(
+        H_ret,
+        64,
+        int(cfg.recent_min_per_env),
+        (cfg.recent_window_total_steps + N_envs - 1) // N_envs,
+    )
     cap_per_env = (budget_steps // N_envs) + 1024
     buffer = CleanTrajectoryBuffer(
         N_envs,
@@ -463,14 +492,43 @@ def train_clean_rl_v12(
     n_sort_old = B_old if B_old >= 20 else B
     idx05_old = max(0, int(0.05 * (n_sort_old - 1)))
     idx95_old = min(n_sort_old - 1, int(0.95 * (n_sort_old - 1)))
+    idx05_all, idx95_all = max(0, int(0.05 * (B - 1))), min(B - 1, int(0.95 * (B - 1)))
+    mid_all = B // 2
+    mid_rec = max(0, B_rec // 2)
+    NORMAL_MAD_TO_STD_V12 = 1.4826022
     scale_floor_sq = float(cfg.scale_floor) ** 2
+    scale_floor_t = torch.tensor(float(cfg.scale_floor), dtype=torch.float32, device=device)
     perc_scale_ema = torch.zeros((), dtype=torch.float32, device=device)
+    init_v11_sc = 1.0 if cfg.divisor_mode in ("v11_actor_only", "v11_all_places", "v11_min_perc_3mad") else 0.0
+    perc_all_ema = torch.tensor(init_v11_sc, dtype=torch.float32, device=device)
+    mad_2std_ema = torch.tensor(init_v11_sc, dtype=torch.float32, device=device)
+    mad_res_std_ema = torch.tensor(1.0, dtype=torch.float32, device=device)
+    q_buf_det_rec_ema = torch.zeros((), dtype=torch.float32, device=device)
     td_var_ema = torch.zeros((), dtype=torch.float32, device=device)
     sigma_td_ema = torch.tensor(float(cfg.scale_floor), dtype=torch.float32, device=device)
+    td_var_2s_ema = torch.zeros((), dtype=torch.float32, device=device)
+    sigma_td_2s_ema = torch.tensor(float(cfg.scale_floor), dtype=torch.float32, device=device)
     ema_decay_gpu = torch.zeros((), dtype=torch.float32, device=device)
     eval_step_gpu = torch.zeros((), dtype=torch.float32, device=device)
     tau_eval_gpu = torch.ones((), dtype=torch.float32, device=device)
     tau_eval_list: List[torch.Tensor] = [tau_eval_gpu] * len(eval_all_t)
+
+    def _v11_scale_val() -> torch.Tensor:
+        s_raw = torch.minimum(perc_all_ema, 3.0 * mad_2std_ema)
+        return torch.sqrt(s_raw.pow(2) + scale_floor_sq)
+
+    def _v12_scale_val() -> torch.Tensor:
+        return torch.sqrt(torch.maximum(perc_scale_ema.pow(2), 4.0 * td_var_ema) + scale_floor_sq)
+
+    def _cur_aux_scale() -> torch.Tensor:
+        if cfg.divisor_mode in ("v11_all_places", "v11_min_perc_3mad"):
+            return _v11_scale_val()
+        return _v12_scale_val()
+
+    def _cur_actor_denom() -> torch.Tensor:
+        if cfg.divisor_mode in ("v11_actor_only", "v11_all_places", "v11_min_perc_3mad"):
+            return _v11_scale_val()
+        return _v12_scale_val()
 
     seq_tile_q_f64_gpu = torch.ones((), dtype=torch.float64, device=device)
     seq_tile_q_max_gpu = torch.zeros((), dtype=torch.long, device=device)
@@ -479,9 +537,13 @@ def train_clean_rl_v12(
     sw_phys_vec = torch.tensor([0.9 ** k for k in range(K_phys)], dtype=torch.float32, device=device)
     step_norm_val = float(sum(0.9 ** k for k in range(K_phys)))
 
-    diag_buf = torch.zeros((16,), dtype=torch.float32, device=device)
+    diag_buf = torch.zeros((24,), dtype=torch.float32, device=device)
     eff_h_sum_gpu = torch.zeros((), dtype=torch.float32, device=device)
     eff_h_cnt_gpu = torch.zeros((), dtype=torch.float32, device=device)
+    alpha_floor_sum_gpu = torch.zeros((), dtype=torch.float32, device=device)
+    alpha_floor_cnt_gpu = torch.zeros((), dtype=torch.float32, device=device)
+    alpha_ceil_sum_gpu = torch.zeros((), dtype=torch.float32, device=device)
+    alpha_ceil_cnt_gpu = torch.zeros((), dtype=torch.float32, device=device)
 
     td_lambda_fn = compute_td_lambda_targets
     mve_fn = eval_pure_latent_mve_v12
@@ -565,6 +627,7 @@ def train_clean_rl_v12(
         return env_idx, t_idx, G_c, torch.ones((), dtype=torch.float32, device=device)
 
     def run_single_update_body() -> None:
+        hop_cv_abs_t = torch.zeros((), dtype=torch.float32, device=device)
         if not cfg.use_multistep_td:
             for _ in range(K_crit - 1):
                 with torch.no_grad():
@@ -689,19 +752,56 @@ def train_clean_rl_v12(
                 )
                 done_scan = done_g | at_frontier
 
-                std_f = torch.clamp(lstd_f.exp(), min=cfg.min_expl_std)
-                rms_dev = torch.sqrt(((a_buf_f - a_det_f) / std_f).pow(2).mean(dim=-1) + 1e-8).view(B_seq, H_ret)
-                dev_eff = F.relu(rms_dev - float(cfg.trace_excess_thr))
-                c_trace = torch.where(
-                    warm_g | probe_g,
-                    0.0,
-                    float(cfg.td_lambda) * torch.exp(-float(cfg.trace_kappa) * dev_eff),
-                )
+                use_cv = bool(cfg.use_v11_td_lambda or cfg.use_hop_cv_only)
+                use_tc11 = bool(cfg.use_v11_td_lambda or cfg.use_v11_trace_cut_only)
+                use_ada_lam = bool(cfg.use_v11_td_lambda)
+                s_td_base = _cur_aux_scale()
+                if use_cv:
+                    with _amp_ctx():
+                        ql_stk = critic_targ.forward_logits_stacked(s_f, a_buf_f)
+                    qp_stk = F.softmax(ql_stk.float(), dim=-1)
+                    q_stk = torch.sum(qp_stk * val_dist.atom_values, dim=-1)
+                    q_mean_g = (0.5 * (q_stk[0] + q_stk[1])).view(B_seq, H_ret)
+                    q_ep_g = (q_stk[0] - q_stk[1]).abs().view(B_seq, H_ret)
+                    v_mean_g = v_targ_g + 0.5 * v_ep_targ_g
+                    excess_q_ep = 0.5 * F.relu(q_ep_g - v_ep_targ_g)
+                    w_cv_g = s_td_base.pow(2) / (s_td_base.pow(2) + 4.0 * excess_q_ep.pow(2))
+                    delta_cv_g: Optional[torch.Tensor] = w_cv_g * (v_mean_g - q_mean_g)
+                    hop_cv_abs_t = delta_cv_g.abs().mean()
+                else:
+                    delta_cv_g = None
+                if use_tc11:
+                    std_f = torch.clamp(lstd_f.exp(), min=max(cfg.min_expl_std, 0.20), max=0.85)
+                    rms_dev = torch.sqrt(((a_buf_f - a_det_f) / std_f).pow(2).mean(dim=-1) + 1e-8).view(B_seq, H_ret)
+                    dev_eff = F.relu(rms_dev - 0.85)
+                    tc_kappa = 0.60
+                else:
+                    std_f = torch.clamp(lstd_f.exp(), min=cfg.min_expl_std)
+                    rms_dev = torch.sqrt(((a_buf_f - a_det_f) / std_f).pow(2).mean(dim=-1) + 1e-8).view(B_seq, H_ret)
+                    dev_eff = F.relu(rms_dev - float(cfg.trace_excess_thr))
+                    tc_kappa = float(cfg.trace_kappa)
+                if use_ada_lam:
+                    u_ep = v_ep_targ_g / s_td_base
+                    lam_ceil: Any = 0.90 + (0.965 - 0.90) * (u_ep / (u_ep + 0.15))
+                else:
+                    lam_ceil = float(cfg.td_lambda)
+                c_trace = torch.where(warm_g | probe_g, 0.0, lam_ceil * torch.exp(-tc_kappa * dev_eff))
                 intra_p = probe_g[:, :-1] & probe_g[:, 1:] & (~warm_g[:, :-1]) & (~warm_g[:, 1:])
-                eta_p = v_ep_next_g + 0.5 * sigma_td_ema
-                G_seq, eff_h_seq = td_lambda_fn(
-                    rew_g, term_g, done_scan, v_next_g, c_trace, cfg.gamma, intra_p, eta_p, float(cfg.td_lambda)
-                )
+                if cfg.use_v11_td_lambda:
+                    p_margin = torch.minimum(0.05 * s_td_base, 2.0 * torch.maximum(mad_res_std_ema, scale_floor_t))
+                    eta_p = v_ep_next_g + p_margin
+                    p_lam = 0.88
+                else:
+                    eta_p = v_ep_next_g + 0.5 * sigma_td_ema
+                    p_lam = float(cfg.td_lambda)
+                if delta_cv_g is not None:
+                    G_seq, eff_h_seq = td_lambda_fn(
+                        rew_g, term_g, done_scan, v_next_g, c_trace, cfg.gamma, intra_p, eta_p, p_lam, delta_cv_g
+                    )
+                else:
+                    G_seq, eff_h_seq = td_lambda_fn(
+                        rew_g, term_g, done_scan, v_next_g, c_trace, cfg.gamma, intra_p, eta_p, p_lam
+                    )
 
             def _slice_critic_step(c_idx: int):
                 if tile_stride == 4:
@@ -793,17 +893,38 @@ def train_clean_rl_v12(
             q1_on_pre = val_dist.decode(l1_m.detach())
             q2_on_pre = val_dist.decode(l2_m.detach())
             q_on_mean_pre = 0.5 * (q1_on_pre + q2_on_pre)
+            q_on_actor_pre = 0.75 * torch.minimum(q1_on_pre, q2_on_pre) + 0.25 * q_on_mean_pre
             q_pred_mean = q_on_mean_pre.mean()
 
             r_td_rec = (G_tgt[B_old:] - q_on_mean_pre[B_old:]).detach() if B_rec > 0 else (G_tgt - q_on_mean_pre).detach()
-            r_td_floor = torch.where(
-                ema_decay_gpu > 0.5,
-                -3.0 * sigma_td_ema,
-                torch.full_like(sigma_td_ema, -1e9),
+            r_med_idx = mid_rec if B_rec > 0 else mid_all
+            r_med = torch.sort(r_td_rec).values[r_med_idx]
+            b_res_mad = torch.clamp(
+                NORMAL_MAD_TO_STD_V12 * torch.sort((r_td_rec - r_med).abs()).values[r_med_idx],
+                min=0.0,
             )
-            r_td_clipped = torch.maximum(r_td_rec, r_td_floor)
-            td_var_ema.mul_(ema_decay_gpu).add_((1.0 - ema_decay_gpu) * r_td_clipped.pow(2).mean())
-            sigma_td_ema.copy_(torch.sqrt(td_var_ema + scale_floor_sq))
+            mad_res_std_ema.mul_(ema_decay_gpu).add_((1.0 - ema_decay_gpu) * b_res_mad)
+            r_2s_bound = 3.0 * sigma_td_2s_ema
+            r_td_2s_sq = torch.where(
+                ema_decay_gpu > 0.5,
+                torch.clamp(r_td_rec - r_med, -r_2s_bound, r_2s_bound).pow(2).mean(),
+                b_res_mad.pow(2),
+            )
+            td_var_2s_ema.mul_(ema_decay_gpu).add_((1.0 - ema_decay_gpu) * r_td_2s_sq)
+            sigma_td_2s_ema.copy_(torch.sqrt(td_var_2s_ema + scale_floor_sq))
+
+            if cfg.use_twosided_sigma_td:
+                td_var_ema.copy_(td_var_2s_ema)
+                sigma_td_ema.copy_(sigma_td_2s_ema)
+            else:
+                r_td_floor = torch.where(
+                    ema_decay_gpu > 0.5,
+                    -3.0 * sigma_td_ema,
+                    torch.full_like(sigma_td_ema, -1e9),
+                )
+                r_td_clipped = torch.maximum(r_td_rec, r_td_floor)
+                td_var_ema.mul_(ema_decay_gpu).add_((1.0 - ema_decay_gpu) * r_td_clipped.pow(2).mean())
+                sigma_td_ema.copy_(torch.sqrt(td_var_ema + scale_floor_sq))
 
         # 2. World Model update (target-normalized future-only `kin_decoder` + pure-latent `v_ctrl` & `pi_lat`)
         with _amp_ctx():
@@ -886,7 +1007,7 @@ def train_clean_rl_v12(
         for p in frozen_for_actor:
             p.requires_grad_(False)
 
-        s_base_mve = torch.sqrt(torch.maximum(perc_scale_ema.pow(2), 4.0 * td_var_ema) + scale_floor_sq)
+        s_base_mve = _cur_aux_scale()
         with _amp_ctx():
             pi_stoch, pi_det, mean_lp, lstd, mu_pi = actor.sample_with_centerline(s_0_ctrl)
             s_2b = torch.cat([s_0_ctrl, s_0_ctrl], dim=0)
@@ -911,12 +1032,30 @@ def train_clean_rl_v12(
         j_combined = (1.0 - float(cfg.det_centerline_weight)) * j_stoch + float(cfg.det_centerline_weight) * q_dir_det_act
 
         with torch.no_grad():
-            j_old_d = j_combined[:B_old].detach() if B_old >= 20 else j_combined.detach()
+            j_all_d = j_combined.detach()
+            sj_all, _ = torch.sort(j_all_d)
+            b_p95_all = torch.clamp(sj_all[idx95_all] - sj_all[idx05_all], min=0.0)
+            j_med_all = sj_all[mid_all]
+            b_mad_2std = torch.clamp(
+                2.0 * NORMAL_MAD_TO_STD_V12 * torch.sort((j_all_d - j_med_all).abs()).values[mid_all],
+                min=0.0,
+            )
+            perc_all_ema.mul_(ema_decay_gpu).add_((1.0 - ema_decay_gpu) * b_p95_all)
+            mad_2std_ema.mul_(ema_decay_gpu).add_((1.0 - ema_decay_gpu) * b_mad_2std)
+
+            j_old_d = j_all_d[:B_old] if B_old >= 20 else j_all_d
             sj_old, _ = torch.sort(j_old_d)
             b_p95 = torch.clamp(sj_old[idx95_old] - sj_old[idx05_old], min=0.0)
             perc_scale_ema.mul_(ema_decay_gpu).add_((1.0 - ema_decay_gpu) * b_p95)
+            q_diff_rec = (
+                (q_on_actor_pre[B_old:] - q_dir_det_act.detach()[B_old:])
+                if B_rec > 0
+                else (q_on_actor_pre - q_dir_det_act.detach())
+            )
+            b_q_diff_rms = torch.sqrt(q_diff_rec.pow(2).mean() + scale_floor_sq)
+            q_buf_det_rec_ema.mul_(ema_decay_gpu).add_((1.0 - ema_decay_gpu) * b_q_diff_rms)
             ema_decay_gpu.fill_(0.99)
-            denom = torch.sqrt(torch.maximum(perc_scale_ema.pow(2), 4.0 * td_var_ema) + scale_floor_sq)
+            denom = _cur_actor_denom()
 
         alpha = log_alpha.exp().detach()
         prox_act_drift = (pi_det - a_det_targ_0).pow(2).mean(dim=-1)
@@ -934,6 +1073,7 @@ def train_clean_rl_v12(
                 w_gae = m_0 * torch.tanh(F.relu(adv_0 / (float(cfg.gae_sigma_gate) * sigma_td_ema) - 1.0))
                 p_b_tgt = 0.5 * (torch.clamp(a_0, -0.95, 0.95) + 1.0)
                 w_gae_mean_t = w_gae[B_old:].mean()
+                w_gae_act_t = (w_gae[B_old:] > 0.0).float().mean()
             breg_term = float(cfg.gae_breg_coef) * w_gae * (
                 F.binary_cross_entropy_with_logits(2.0 * mu_pi.float(), p_b_tgt, reduction="none").mean(dim=-1)
             )
@@ -942,6 +1082,7 @@ def train_clean_rl_v12(
             breg_term = torch.zeros_like(prox_drift)
             prox_term = float(cfg.actor_prox_coef) * prox_drift
             w_gae_mean_t = torch.zeros((), dtype=torch.float32, device=device)
+            w_gae_act_t = torch.zeros((), dtype=torch.float32, device=device)
 
         actor_loss = -(
             (j_combined - j_combined.detach().mean()) / denom
@@ -999,6 +1140,21 @@ def train_clean_rl_v12(
             diag_buf[13] = w_gae_mean_t
             diag_buf[14] = tau_eval_gpu
             diag_buf[15] = denom
+            diag_buf[16] = mad_2std_ema
+            diag_buf[17] = mad_res_std_ema
+            diag_buf[18] = w_gae_act_t
+            diag_buf[19] = hop_cv_abs_t
+            diag_buf[20] = sigma_td_2s_ema
+            diag_buf[21] = q_buf_det_rec_ema
+            diag_buf[22] = _v11_scale_val()
+            diag_buf[23] = torch.sqrt(
+                torch.clamp(3.0 * mad_2std_ema, min=0.10 * perc_all_ema, max=perc_all_ema).pow(2) + scale_floor_sq
+            )
+            cur_a_val = log_alpha.exp().detach().squeeze(0)
+            alpha_floor_sum_gpu.add_((cur_a_val <= (1.05 * float(cfg.alpha_min))).float())
+            alpha_floor_cnt_gpu.add_(1.0)
+            alpha_ceil_sum_gpu.add_((cur_a_val >= (0.95 * float(cfg.alpha_max))).float())
+            alpha_ceil_cnt_gpu.add_(1.0)
 
     update_graph: Optional[torch.cuda.CUDAGraph] = None
 
@@ -1073,7 +1229,12 @@ def train_clean_rl_v12(
     probe_val = np.zeros((N_envs, act_dim), dtype=np.float32)
 
     worker_role = np.zeros((N_envs,), dtype=np.int32)
-    n_clean = int(round(N_envs * float(cfg.clean_worker_frac))) if N_envs >= 4 else 0
+    eff_clean_frac = (
+        max(float(cfg.clean_worker_frac), 0.50)
+        if (cfg.clean_5050_when_probes_capable and max_probe_k >= 1)
+        else float(cfg.clean_worker_frac)
+    )
+    n_clean = int(round(N_envs * eff_clean_frac)) if N_envs >= 4 else 0
     can_probe = (float(cfg.probe_worker_frac) > 0.0) and (N_envs >= 4) and (max_probe_k >= 1)
     n_probe = max(1, int(round(N_envs * float(cfg.probe_worker_frac)))) if can_probe else 0
     avail = list(range(N_envs))
@@ -1102,6 +1263,7 @@ def train_clean_rl_v12(
     t0 = time.perf_counter()
     ckpt_dir = results_root / f"{cfg.algo_name}_ckpts"
     best_eval_iqm = -1e18
+    init_obs_std_ref: Optional[np.ndarray] = None
 
     def save_ckpt(
         tag: str,
@@ -1148,8 +1310,15 @@ def train_clean_rl_v12(
                     "obs_var_train_targ": obs_var_targ.detach().cpu().numpy().astype(np.float32),
                     "delta_sq_train_targ": delta_sq_targ.detach().cpu().numpy().astype(np.float32),
                     "perc_scale_ema": float(perc_scale_ema.item()),
+                    "perc_all_ema": float(perc_all_ema.item()),
+                    "mad_2std_ema": float(mad_2std_ema.item()),
+                    "mad_res_std_ema": float(mad_res_std_ema.item()),
+                    "q_buf_det_rec_ema": float(q_buf_det_rec_ema.item()),
                     "td_var_ema": float(td_var_ema.item()),
+                    "td_var_2s_ema": float(td_var_2s_ema.item()),
+                    "sigma_td_2s_ema": float(sigma_td_2s_ema.item()),
                     "sigma_td_ema": float(sigma_td_ema.item()),
+                    "init_obs_std_ref": init_obs_std_ref.copy() if init_obs_std_ref is not None else None,
                     "ema_decay_gpu": float(ema_decay_gpu.item()),
                     "eval_step_gpu": float(eval_step_gpu.item()),
                     "total_updates": int(total_updates),
@@ -1169,6 +1338,40 @@ def train_clean_rl_v12(
         mean_eff_h = float(eff_h_sum_gpu.item() / h_cnt) if h_cnt > 0.0 else float(d_np[3])
         eff_h_sum_gpu.zero_()
         eff_h_cnt_gpu.zero_()
+        af_cnt = float(alpha_floor_cnt_gpu.item())
+        alpha_floor_frac = float(alpha_floor_sum_gpu.item() / af_cnt) if af_cnt > 0.0 else 0.0
+        alpha_floor_sum_gpu.zero_()
+        alpha_floor_cnt_gpu.zero_()
+        ac_cnt = float(alpha_ceil_cnt_gpu.item())
+        alpha_ceil_frac = float(alpha_ceil_sum_gpu.item() / ac_cnt) if ac_cnt > 0.0 else 0.0
+        alpha_ceil_sum_gpu.zero_()
+        alpha_ceil_cnt_gpu.zero_()
+
+        eff_step_num = 0.0
+        eff_step_den = 0
+        if total_updates > 0:
+            with torch.no_grad():
+                for grp in actor_opt.param_groups:
+                    eps_g = float(grp["eps"])
+                    b2_pow = grp.get("b2_pow_t", None)
+                    b2_val = float(b2_pow.item()) if isinstance(b2_pow, torch.Tensor) else 1.0
+                    if b2_val >= 1.0 - 1e-12:
+                        continue
+                    bc2_is = 1.0 / math.sqrt(max(1.0 - b2_val, 1e-12))
+                    for p_a in grp["params"]:
+                        st_a = actor_opt.state.get(p_a, None)
+                        if st_a and "v" in st_a:
+                            sig_g = st_a["v"].detach().float().sqrt() * bc2_is
+                            ratio_p = sig_g / (sig_g + eps_g + 1e-30)
+                            eff_step_num += float(ratio_p.sum().item())
+                            eff_step_den += int(ratio_p.numel())
+        eff_actor_step_ratio = (eff_step_num / float(eff_step_den)) if eff_step_den > 0 else 1.0
+        obs_std_arr = np.sqrt(np.maximum(obs_rms.var, 0.0))
+        obs_std_max = float(np.max(obs_std_arr)) if obs_std_arr.size > 0 else 1.0
+        obs_std_gt100 = int(np.sum(obs_std_arr > 100.0))
+        obs_std_gt5x_init = (
+            int(np.sum(obs_std_arr > (5.0 * init_obs_std_ref))) if init_obs_std_ref is not None else 0
+        )
 
         om_eval_np = obs_mean_eval.detach().cpu().numpy().astype(np.float32)
         ois_eval_np = torch.rsqrt(obs_var_eval + 1e-8).detach().cpu().numpy().astype(np.float32)
@@ -1188,6 +1391,39 @@ def train_clean_rl_v12(
             delta_inv_rms_override=dir_eval_np,
         )
         ev = evaluate_policy(task_id, ev_act, num_episodes=cfg.eval_episodes)
+        if cfg.eval_live_actor:
+            py_rng_s = random.getstate()
+            np_rng_s = np.random.get_state()
+            cpu_rng_s = torch.get_rng_state()
+            cuda_rng_s = torch.cuda.get_rng_state_all() if device.type == "cuda" else None
+            try:
+                om_live_np = obs_mean_targ.detach().cpu().numpy().astype(np.float32)
+                ois_live_np = obs_inv_std_targ.detach().cpu().numpy().astype(np.float32)
+                dir_live_np = delta_inv_rms_targ.detach().cpu().numpy().astype(np.float32)
+                live_ev_act = CleanCPUEvalActor(
+                    enc_targ,
+                    actor,
+                    obs_rms,
+                    delta_rms,
+                    obs_dim,
+                    act_dim,
+                    W,
+                    cfg.obs_clip,
+                    cfg.delta_clip,
+                    obs_mean_override=om_live_np,
+                    obs_inv_std_override=ois_live_np,
+                    delta_inv_rms_override=dir_live_np,
+                )
+                live_ev = evaluate_policy(task_id, live_ev_act, num_episodes=cfg.eval_episodes)
+                ev["live_iqm_return"] = float(live_ev["iqm_return"])
+                if "success_rate" in live_ev:
+                    ev["live_success_rate"] = float(live_ev["success_rate"])
+            finally:
+                random.setstate(py_rng_s)
+                np.random.set_state(np_rng_s)
+                torch.set_rng_state(cpu_rng_s)
+                if cuda_rng_s is not None:
+                    torch.cuda.set_rng_state_all(cuda_rng_s)
         ev["step"] = int(step_num)
         ev["wall_time_sec"] = round(time.perf_counter() - t0, 3)
         ev["actual_env_steps"] = int(buffer.total_steps)
@@ -1204,7 +1440,22 @@ def train_clean_rl_v12(
         ev["actor_grad_norm"] = round(float(d_np[11]), 5)
         ev["actor_targ_rms_drift"] = round(float(d_np[12]), 5)
         ev["w_gae_mean"] = round(float(d_np[13]), 5)
+        ev["w_gae_active_frac"] = round(float(d_np[18]), 5)
         ev["tau_eval_t"] = round(float(d_np[14]), 6)
+        ev["denom"] = round(float(d_np[15]), 4)
+        ev["mad_2std"] = round(float(d_np[16]), 4)
+        ev["mad_sigma_td"] = round(float(d_np[17]), 4)
+        ev["cand_sigma_td_twosided"] = round(float(d_np[20]), 4)
+        ev["cand_div_q_buf_minus_det_rec"] = round(float(d_np[21]), 4)
+        ev["cand_div_v11_min_perc_3mad"] = round(float(d_np[22]), 4)
+        ev["cand_div_clamped_3mad_01perc"] = round(float(d_np[23]), 4)
+        ev["hop_cv_abs_mean"] = round(float(d_np[19]), 4)
+        ev["alpha_at_floor_frac"] = round(alpha_floor_frac, 4)
+        ev["alpha_at_ceil_frac"] = round(alpha_ceil_frac, 4)
+        ev["eff_actor_step_ratio"] = round(eff_actor_step_ratio, 4)
+        ev["obs_std_max"] = round(obs_std_max, 3)
+        ev["obs_std_gt100_count"] = int(obs_std_gt100)
+        ev["obs_std_gt5x_init_count"] = int(obs_std_gt5x_init)
         if device.type == "cuda":
             ev["vram_reserved_mib"] = round(torch.cuda.max_memory_reserved(device) / (1024.0 * 1024.0), 1)
         ev["collector_ep_count"] = len(coll_rets)
@@ -1264,7 +1515,8 @@ def train_clean_rl_v12(
                 nd_t = norm_delta(raw_d_t, delta_inv_rms_targ)
                 ha_t = torch.as_tensor(hist_act_env, dtype=torch.float32, device=device)
                 s_c, z_c = enc_targ.encode_cur_and_hist(no_cur_t, nd_t, ha_t)
-                mu_c, lstd_c = actor_targ(s_c)
+                coll_actor = actor if cfg.collect_with_live_actor else actor_targ
+                mu_c, lstd_c = coll_actor(s_c)
                 std_c = torch.clamp(lstd_c.exp(), min=cfg.min_expl_std)
                 det_t = torch.tanh(mu_c)
                 ar1_act_t = torch.tanh(mu_c + std_c * torch.as_tensor(ar1_eps, dtype=torch.float32, device=device))
@@ -1298,7 +1550,7 @@ def train_clean_rl_v12(
                         nw = len(need_new)
                         idx_t = torch.as_tensor(need_new, dtype=torch.long, device=device)
                         s_sub, z_sub, det_sub = s_c[idx_t], z_c[idx_t], det_t[idx_t]
-                        s_sc = torch.sqrt(torch.maximum(perc_scale_ema.pow(2), 4.0 * td_var_ema) + scale_floor_sq)
+                        s_sc = _cur_aux_scale()
                         q_base = eval_critic_v12(critic_targ, s_sub, det_sub, val_dist, s_sc, cfg.scale_floor)["q_min"]
 
                         K_c = 4
@@ -1407,9 +1659,19 @@ def train_clean_rl_v12(
         coll_total_steps += N_envs
 
         d_valid = (nobs_np[~done_np] - obs_np[~done_np]) if np.any(~done_np) else None
-        obs_rms.update(robs_np)
-        if d_valid is not None and len(d_valid) > 0:
-            delta_rms.update(d_valid)
+        if (not is_warmup_step) and float(cfg.rms_outlier_sigma) > 0.0:
+            sig_rms = float(cfg.rms_outlier_sigma)
+            o_std = np.maximum(np.sqrt(obs_rms.var), 0.15)
+            o_safe = np.clip(robs_np, obs_rms.mean - sig_rms * o_std, obs_rms.mean + sig_rms * o_std)
+            obs_rms.update(o_safe)
+            if d_valid is not None and len(d_valid) > 0:
+                d_std = np.maximum(np.sqrt(delta_rms.sq_mean), 0.08)
+                d_safe = np.clip(d_valid, -sig_rms * d_std, sig_rms * d_std)
+                delta_rms.update(d_safe)
+        else:
+            obs_rms.update(robs_np)
+            if d_valid is not None and len(d_valid) > 0:
+                delta_rms.update(d_valid)
         sync_rms_to_gpu(copy_to_targ_and_eval=is_warmup_step)
 
         buffer.add_step_batch(
@@ -1493,8 +1755,18 @@ def train_clean_rl_v12(
                     if "alpha_opt" in ck:
                         alpha_opt.load_state_dict(ck["alpha_opt"])
                     perc_scale_ema.fill_(float(ck.get("perc_scale_ema", 0.0)))
+                    perc_all_ema.fill_(float(ck.get("perc_all_ema", init_v11_sc)))
+                    mad_2std_ema.fill_(float(ck.get("mad_2std_ema", init_v11_sc)))
+                    mad_res_std_ema.fill_(float(ck.get("mad_res_std_ema", 1.0)))
+                    q_buf_det_rec_ema.fill_(float(ck.get("q_buf_det_rec_ema", 0.0)))
                     td_var_ema.fill_(float(ck.get("td_var_ema", 0.0)))
+                    td_var_2s_ema.fill_(float(ck.get("td_var_2s_ema", 0.0)))
+                    sigma_td_2s_ema.fill_(
+                        float(ck.get("sigma_td_2s_ema", math.sqrt(float(td_var_2s_ema.item()) + scale_floor_sq)))
+                    )
                     sigma_td_ema.fill_(float(ck.get("sigma_td_ema", math.sqrt(float(td_var_ema.item()) + scale_floor_sq))))
+                    if ck.get("init_obs_std_ref") is not None:
+                        init_obs_std_ref = np.asarray(ck["init_obs_std_ref"], dtype=np.float32).copy()
                     ema_decay_gpu.fill_(float(ck.get("ema_decay_gpu", 0.99)))
                     eval_step_gpu.fill_(float(ck.get("eval_step_gpu", float(ck.get("total_updates", 0)))))
                     total_updates = int(ck.get("total_updates", 0))
@@ -1552,6 +1824,8 @@ def train_clean_rl_v12(
                 env_steps += N_envs
                 if stop_requested:
                     _graceful_sigterm_exit()
+        if init_obs_std_ref is None:
+            init_obs_std_ref = np.maximum(np.sqrt(np.maximum(obs_rms.var, 0.0)), 1e-3).astype(np.float32)
 
         collect_rounds = max(1, cfg.update_every_env_steps // N_envs)
         while env_steps < budget_steps:
@@ -1583,6 +1857,29 @@ def train_clean_rl_v12(
     d_final = diag_buf.detach().cpu().numpy()
     last3_cks = checkpoints[-3:] if len(checkpoints) >= 3 else checkpoints
     late3_iqm = float(np.mean([c["iqm_return"] for c in last3_cks]))
+    late3_succ = (
+        round(float(np.mean([c["success_rate"] for c in last3_cks if "success_rate" in c])), 4)
+        if any("success_rate" in c for c in last3_cks)
+        else None
+    )
+    tail10_cks = [c for c in checkpoints if int(c["step"]) >= int(math.ceil(0.90 * float(budget_steps)))] or checkpoints[-1:]
+    last10pct_iqm = float(np.mean([c["iqm_return"] for c in tail10_cks]))
+    last10pct_live_iqm = (
+        round(float(np.mean([c["live_iqm_return"] for c in tail10_cks if "live_iqm_return" in c])), 3)
+        if any("live_iqm_return" in c for c in tail10_cks)
+        else None
+    )
+    last10pct_succ = (
+        round(float(np.mean([c["success_rate"] for c in tail10_cks if "success_rate" in c])), 4)
+        if any("success_rate" in c for c in tail10_cks)
+        else None
+    )
+
+    def _first_step_above(thr_val: float) -> Optional[int]:
+        for ck_s in checkpoints:
+            if float(ck_s["iqm_return"]) > thr_val:
+                return int(ck_s["step"])
+        return None
     extra = {
         "budget_steps_actual": int(budget_steps),
         "total_env_steps": int(env_steps),
@@ -1592,6 +1889,13 @@ def train_clean_rl_v12(
         "utd": round(utd, 4),
         "critic_utd": round(utd * K_crit, 4),
         "late3_iqm_return": round(late3_iqm, 3),
+        "late3_success_rate": late3_succ,
+        "last10pct_iqm_return": round(last10pct_iqm, 3),
+        "last10pct_live_iqm_return": last10pct_live_iqm,
+        "last10pct_success_rate": last10pct_succ,
+        "first_step_gt100": _first_step_above(100.0),
+        "first_step_gt2000": _first_step_above(2000.0),
+        "first_step_gt4000": _first_step_above(4000.0),
         "nan_count": int(nan_count),
         "final_eff_horizon": round(float(checkpoints[-1].get("eff_horizon", d_final[3])), 3),
         "mean_eff_horizon": round(float(np.mean([c.get("eff_horizon", 1.0) for c in checkpoints[1:]])), 3)
@@ -1603,11 +1907,19 @@ def train_clean_rl_v12(
         "final_log_std": round(float(d_final[6]), 4),
         "final_sigma_td": round(float(d_final[7]), 4),
         "final_perc_scale": round(float(d_final[8]), 3),
+        "final_denom": round(float(d_final[15]), 4),
+        "final_mad_2std": round(float(d_final[16]), 4),
+        "final_mad_sigma_td": round(float(d_final[17]), 4),
         "final_critic_grad_norm": round(float(d_final[9]), 4),
         "final_actor_grad_norm": round(float(d_final[11]), 5),
         "final_actor_targ_rms_drift": round(float(d_final[12]), 5),
         "final_w_gae_mean": round(float(d_final[13]), 5),
+        "final_w_gae_active_frac": round(float(d_final[18]), 5),
         "final_tau_eval_t": round(float(d_final[14]), 6),
+        "final_eff_actor_step_ratio": round(float(checkpoints[-1].get("eff_actor_step_ratio", 1.0)), 4),
+        "final_obs_std_max": round(float(checkpoints[-1].get("obs_std_max", 1.0)), 3),
+        "final_obs_std_gt100_count": int(checkpoints[-1].get("obs_std_gt100_count", 0)),
+        "final_obs_std_gt5x_init_count": int(checkpoints[-1].get("obs_std_gt5x_init_count", 0)),
         "peak_vram_reserved_mib": round(torch.cuda.max_memory_reserved(device) / (1024.0 * 1024.0), 1)
         if device.type == "cuda"
         else 0.0,
@@ -1626,6 +1938,13 @@ def train_clean_rl_v12(
         payload = json.loads(out_path.read_text())
         payload["budget_steps"] = int(budget_steps)
         payload["late3_iqm_return"] = round(late3_iqm, 3)
+        payload["last10pct_iqm_return"] = round(last10pct_iqm, 3)
+        if last10pct_live_iqm is not None:
+            payload["last10pct_live_iqm_return"] = last10pct_live_iqm
+        if late3_succ is not None:
+            payload["late3_success_rate"] = late3_succ
+        if last10pct_succ is not None:
+            payload["last10pct_success_rate"] = last10pct_succ
         out_path.write_text(json.dumps(payload, indent=2))
 
     return {"checkpoints": checkpoints, "extra_metrics": extra}

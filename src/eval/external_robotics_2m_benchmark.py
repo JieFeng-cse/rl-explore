@@ -36,6 +36,7 @@ from src.eval import protocol
 from src.eval.external_robotics_generalization import (
     EXTERNAL_SPECS,
     make_external_or_suite_env,
+    patch_ms3_push_t_headless_guard,
     patch_ms3_rotate_in_hand_nan_guard,
     register_external_runtime_hooks,
 )
@@ -102,6 +103,8 @@ class StandardizedGPUBatchEnv:
             }
             if cm is not None:
                 kw_ms["control_mode"] = cm
+            if task_id == "ms3_push_t":
+                patch_ms3_push_t_headless_guard()
             raw = gym.make(eid, **kw_ms)
             patch_ms3_rotate_in_hand_nan_guard(raw)
             self._venv = ManiSkillVectorEnv(raw, auto_reset=True, ignore_terminations=True, record_metrics=False)

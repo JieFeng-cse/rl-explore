@@ -542,6 +542,39 @@ def patch_ms3_rotate_in_hand_nan_guard(raw_env: Any) -> None:
     uw._nan_eval_patched = True
 
 
+def patch_ms3_push_t_headless_guard() -> None:
+    """
+    Guard ManiSkill3 `WhiteTableSceneBuilder.build` when `render_backend="none"` (pure state-based RL):
+    upstream `push_t.py:53` dereferences `.find_component_by_type(RenderBodyComponent).render_shapes[0]`
+    to whiten the visual table mesh, which is `None` under headless state simulation.
+    Changes ZERO physics, collision shapes, observations, or rewards.
+    """
+    from mani_skill.envs.tasks.tabletop import push_t as _ms3_push_t
+
+    cls = _ms3_push_t.WhiteTableSceneBuilder
+    if getattr(cls, "_headless_patched", False):
+        return
+    _orig_super_build = _ms3_push_t.TableSceneBuilder.build
+
+    def _safe_build(self: Any) -> None:
+        _orig_super_build(self)
+        for part in self.table._objs:
+            rb = part.find_component_by_type(_ms3_push_t.sapien.render.RenderBodyComponent)
+            if rb is None or not getattr(rb, "render_shapes", None):
+                continue
+            for triangle in rb.render_shapes[0].parts:
+                triangle.material.set_base_color(np.array([255, 255, 255, 255]) / 255)
+                triangle.material.set_base_color_texture(None)
+                triangle.material.set_normal_texture(None)
+                triangle.material.set_emission_texture(None)
+                triangle.material.set_transmission_texture(None)
+                triangle.material.set_metallic_texture(None)
+                triangle.material.set_roughness_texture(None)
+
+    cls.build = _safe_build
+    cls._headless_patched = True
+
+
 _ORIG_MAKE_ENV = suite.make_env
 
 
@@ -576,6 +609,8 @@ def make_external_or_suite_env(task_id: str, seed: int = 0) -> gym.Env:
         }
         if cm is not None:
             kw["control_mode"] = cm
+        if task_id == "ms3_push_t":
+            patch_ms3_push_t_headless_guard()
         raw = gym.make(eid, **kw)
         patch_ms3_rotate_in_hand_nan_guard(raw)
         # Official ManiSkill3 continuous-RL wrapper: ignore early termination so fast goal hold accumulates full reward

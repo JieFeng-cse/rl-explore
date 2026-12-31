@@ -1265,6 +1265,339 @@ def test_v12_minimal_invariants_and_smoke() -> None:
         )
 
 
+def test_step1_v12_attribution_arms_and_push_t_guard() -> None:
+    """Verify Step-1 single-change attribution presets, cache preservation, diagnostics, and ms3_push_t headless guard."""
+    from dataclasses import asdict
+    import json
+    import math
+    from pathlib import Path
+    import tempfile
+
+    from src.clean_rl.runner import ARM_PRESETS, V12_ARM_PRESETS, _configs_match, build_config, build_v12_config
+    from src.clean_rl.trainer import train_clean_rl
+    from src.clean_rl.v12_minimal import CleanRLv12Config, train_clean_rl_v12
+    from src.eval.external_robotics_generalization import make_external_or_suite_env, register_external_runtime_hooks
+
+    # 1. Verify backward-compatible `_configs_match` against already-saved `v11_unified` & `v12_unified` JSONs!
+    bench_dir = Path("/data/jiefeng/agent-exploration/rl/results/paper_v10_benchmark")
+    v12_sample = bench_dir / "v12_unified" / "dmc_cartpole_sparse_seed0.json"
+    if v12_sample.exists():
+        d12 = json.loads(v12_sample.read_text())
+        c12_target, _, _, _ = build_v12_config("v12_unified", "dmc_cartpole_sparse")
+        assert _configs_match(d12["config"], c12_target), "Cache compatibility broken for existing v12_unified JSON!"
+    v11_sample = bench_dir / "v11_unified" / "dmc_cartpole_sparse_seed0.json"
+    if v11_sample.exists():
+        d11 = json.loads(v11_sample.read_text())
+        c11_target, _, _, _ = build_config("v11_unified", "dmc_cartpole_sparse")
+        assert _configs_match(d11["config"], c11_target), "Cache compatibility broken for existing v11_unified JSON!"
+
+    # 2. Verify every Wave-1 attribution preset changes ONLY its intended mechanism(s)!
+    base12, _, _, _ = build_v12_config("v12_unified", "ms3_allegro_rotate_cube")
+    expected_diffs = {
+        "v12_attr_A_actor_div_only": {"divisor_mode"},
+        "v12_attr_B2_probes_off_5050": {"probe_worker_frac", "clean_worker_frac"},
+        "v12_attr_C1_actor_lr45": {"actor_lr_scale"},
+        "v12_attr_C2_prox003": {"actor_prox_coef"},
+        "v12_attr_E2_live_collector": {"collect_with_live_actor"},
+        "v12_attr_F_rms_winsor8": {"rms_outlier_sigma"},
+        "v12_attr_AF_div_and_rms8": {"divisor_mode", "rms_outlier_sigma"},
+        "v12_attr_F2_rec_min384": {"recent_min_per_env"},
+        "v12_attr_G1_hop_cv": {"use_hop_cv_only"},
+        "v12_attr_G2_trace_cut": {"use_v11_trace_cut_only"},
+        "v12_attr_G_v11_td_lambda": {"use_v11_td_lambda"},
+        "v12_attr_H_ent_neg070": {"target_entropy_per_dim"},
+        "v12_attr_N_twosided_sigma": {"use_twosided_sigma_td"},
+        "v12_attr_eps1e8_actor": {"actor_opt_eps"},
+        "v12_attr_ALL": {
+            "divisor_mode",
+            "probe_worker_frac",
+            "clean_5050_when_probes_capable",
+            "actor_lr_scale",
+            "actor_prox_coef",
+            "collect_with_live_actor",
+            "rms_outlier_sigma",
+            "recent_min_per_env",
+            "use_v11_td_lambda",
+            "use_v11_target_entropy",
+            "use_twosided_sigma_td",
+        },
+    }
+    b12_dict = asdict(base12)
+    for arm_name, exp_keys in expected_diffs.items():
+        assert arm_name in V12_ARM_PRESETS and arm_name in ARM_PRESETS
+        ca, _, _, _ = build_v12_config(arm_name, "ms3_allegro_rotate_cube")
+        ca_dict = asdict(ca)
+        changed = {k for k in b12_dict if k != "algo_name" and b12_dict[k] != ca_dict[k]}
+        assert changed == exp_keys, f"Unexpected config diffs in {arm_name}: got {changed} vs {exp_keys}"
+
+    c11_base, _, _, _ = build_config("v11_unified", "ms3_allegro_rotate_cube")
+    c11_rev, _, _, _ = build_config("v11_rev_A_actor_div_only", "ms3_allegro_rotate_cube")
+    d11_base, d11_rev = asdict(c11_base), asdict(c11_rev)
+    changed_rev = {k for k in d11_base if k != "algo_name" and d11_base[k] != d11_rev[k]}
+    assert changed_rev == {"use_v12_actor_denom_only"}, f"Unexpected diffs in v11_rev_A_actor_div_only: {changed_rev}"
+
+    # 3. Smoke-run new Wave-1 branches (`A_actor_only`, `ALL`, `G1/G2/N/eps`, and `v11_rev_A_actor_div_only`) + check diagnostics!
+    with tempfile.TemporaryDirectory() as tmp_d:
+        tmp_root = Path(tmp_d)
+        small_kw = dict(
+            num_envs=8,
+            update_every_env_steps=64,
+            iters_per_update=4,
+            warmup_steps=64,
+            eval_episodes=2,
+            save_checkpoints=False,
+        )
+        if not torch.cuda.is_available():
+            small_kw.update(
+                batch_size=64,
+                seq_batch_chunks=8,
+                ctrl_hidden_dim=64,
+                enc_hidden_dim=64,
+                dyn_hidden_dim=64,
+                hist_hidden_dim=32,
+            )
+        for mode_cfg in (
+            CleanRLv12Config(algo_name="t_A_only", divisor_mode="v11_actor_only", **small_kw),
+            CleanRLv12Config(
+                algo_name="t_ALL",
+                divisor_mode="v11_all_places",
+                probe_worker_frac=0.0,
+                clean_5050_when_probes_capable=True,
+                actor_lr_scale=1.50,
+                actor_prox_coef=0.03,
+                collect_with_live_actor=True,
+                rms_outlier_sigma=8.0,
+                recent_min_per_env=384,
+                use_v11_td_lambda=True,
+                use_v11_target_entropy=True,
+                use_twosided_sigma_td=True,
+                **small_kw,
+            ),
+            CleanRLv12Config(
+                algo_name="t_G12N",
+                use_hop_cv_only=True,
+                use_v11_trace_cut_only=True,
+                actor_opt_eps=1e-8,
+                use_twosided_sigma_td=True,
+                **small_kw,
+            ),
+        ):
+            res_m = train_clean_rl_v12(
+                "walker2d_posonly",
+                seed=0,
+                cfg=mode_cfg,
+                max_steps_override=256,
+                eval_interval_override=256,
+                save_result=True,
+                results_root=tmp_root,
+                verbose=False,
+            )
+            assert res_m["extra_metrics"]["nan_count"] == 0
+            for ck_i in res_m["checkpoints"]:
+                for req_k in (
+                    "live_iqm_return",
+                    "denom",
+                    "mad_2std",
+                    "mad_sigma_td",
+                    "cand_sigma_td_twosided",
+                    "cand_div_q_buf_minus_det_rec",
+                    "cand_div_v11_min_perc_3mad",
+                    "cand_div_clamped_3mad_01perc",
+                    "w_gae_active_frac",
+                    "alpha_at_floor_frac",
+                    "alpha_at_ceil_frac",
+                    "eff_actor_step_ratio",
+                    "obs_std_max",
+                    "obs_std_gt5x_init_count",
+                ):
+                    assert req_k in ck_i, f"Missing diagnostic key {req_k} in {mode_cfg.algo_name}"
+                    assert math.isfinite(float(ck_i[req_k])), f"Non-finite {req_k}={ck_i[req_k]} at step={ck_i['step']}"
+            assert res_m["extra_metrics"]["last10pct_iqm_return"] is not None
+            saved_j = json.loads(
+                (tmp_root / mode_cfg.algo_name / "walker2d_posonly_seed0.json").read_text(),
+                parse_constant=lambda x: (_ for _ in ()).throw(ValueError(f"Non-RFC8259 constant {x}")),
+            )
+            assert saved_j["checkpoints"][0]["eff_actor_step_ratio"] == 1.0
+
+        c_rev_sm, _, _, _ = build_config("v11_rev_A_actor_div_only", "walker2d_posonly")
+        c_rev_sm.num_envs = 8
+        c_rev_sm.update_every_env_steps = 64
+        c_rev_sm.iters_per_update = 4
+        c_rev_sm.warmup_steps = 64
+        c_rev_sm.eval_episodes = 2
+        c_rev_sm.save_checkpoints = False
+        if not torch.cuda.is_available():
+            c_rev_sm.batch_size = 64
+            c_rev_sm.seq_batch_chunks = 8
+            c_rev_sm.ctrl_hidden_dim = 64
+            c_rev_sm.enc_hidden_dim = 64
+            c_rev_sm.dyn_hidden_dim = 64
+            c_rev_sm.hist_hidden_dim = 32
+        res_rev = train_clean_rl(
+            "walker2d_posonly",
+            seed=0,
+            cfg=c_rev_sm,
+            max_steps_override=256,
+            eval_interval_override=256,
+            save_result=False,
+            verbose=False,
+        )
+        assert res_rev["extra_metrics"]["nan_count"] == 0
+
+    # 4. Verify `ms3_push_t` headless `render_backend="none"` guard!
+    register_external_runtime_hooks()
+    if torch.cuda.is_available():
+        env_pt = make_external_or_suite_env("ms3_push_t", seed=0)
+        try:
+            o0, _ = env_pt.reset()
+            o1, r1, term1, trunc1, _ = env_pt.step(env_pt.action_space.sample())
+            assert o0.shape == o1.shape and np.isfinite(o1).all() and np.isfinite(r1)
+        finally:
+            env_pt.close()
+    else:
+        from src.eval.external_robotics_generalization import patch_ms3_push_t_headless_guard
+
+        patch_ms3_push_t_headless_guard()
+    print("[PASS] test_step1_v12_attribution_arms_and_push_t_guard")
+
+
+def test_bit_identity_vs_81b8ba0() -> None:
+    """Section 3 Code-Identity Gate: verify v12_unified & v11_unified produce bit-identical losses & returns vs commit 81b8ba0."""
+    import importlib.util
+    from pathlib import Path
+    import subprocess
+    import sys
+    import tempfile
+
+    from src.clean_rl import trainer as mtr_new, v12_minimal as m12_new
+    from src.clean_rl.runner import build_config
+
+    repo_root = Path(__file__).resolve().parents[2]
+    with tempfile.TemporaryDirectory() as td:
+        old_v12 = subprocess.check_output(["git", "show", "81b8ba0:src/clean_rl/v12_minimal.py"], cwd=repo_root).decode()
+        p12 = Path(td) / "v12_old81b8ba0.py"
+        p12.write_text(old_v12)
+        sp12 = importlib.util.spec_from_file_location("v12_old81b8ba0", p12)
+        assert sp12 is not None and sp12.loader is not None
+        m12_old = importlib.util.module_from_spec(sp12)
+        sys.modules["v12_old81b8ba0"] = m12_old
+        sp12.loader.exec_module(m12_old)
+
+        kw12 = dict(
+            num_envs=8,
+            update_every_env_steps=64,
+            iters_per_update=4,
+            warmup_steps=128,
+            batch_size=64,
+            seq_batch_chunks=8,
+            ctrl_hidden_dim=64,
+            enc_hidden_dim=64,
+            dyn_hidden_dim=64,
+            hist_hidden_dim=32,
+            eval_episodes=4,
+            save_checkpoints=False,
+        )
+        r12_old = m12_old.train_clean_rl_v12(
+            "walker2d_posonly",
+            seed=0,
+            cfg=m12_old.CleanRLv12Config(**kw12),
+            max_steps_override=2048,
+            eval_interval_override=512,
+            save_result=False,
+            verbose=False,
+        )
+        r12_new = m12_new.train_clean_rl_v12(
+            "walker2d_posonly",
+            seed=0,
+            cfg=m12_new.CleanRLv12Config(**kw12),
+            max_steps_override=2048,
+            eval_interval_override=512,
+            save_result=False,
+            verbose=False,
+        )
+        keys12 = (
+            "step",
+            "iqm_return",
+            "q_pred",
+            "v_ctrl_bias",
+            "eff_horizon",
+            "lam_phys",
+            "alpha",
+            "log_std",
+            "sigma_td",
+            "perc_scale",
+            "critic_grad_norm",
+            "actor_grad_norm",
+            "w_gae_mean",
+            "tau_eval_t",
+        )
+        for co, cn in zip(r12_old["checkpoints"], r12_new["checkpoints"]):
+            for k in keys12:
+                assert co[k] == cn[k], f"v12 bit-identity mismatch vs 81b8ba0 at step={co['step']} key={k}: {co[k]} vs {cn[k]}"
+
+        old_tr = subprocess.check_output(["git", "show", "81b8ba0:src/clean_rl/trainer.py"], cwd=repo_root).decode()
+        ptr = Path(td) / "tr_old81b8ba0.py"
+        ptr.write_text(old_tr)
+        sptr = importlib.util.spec_from_file_location("tr_old81b8ba0", ptr)
+        assert sptr is not None and sptr.loader is not None
+        mtr_old = importlib.util.module_from_spec(sptr)
+        sys.modules["tr_old81b8ba0"] = mtr_old
+        sptr.loader.exec_module(mtr_old)
+
+        def _mk_c11():
+            c, _, _, _ = build_config("v11_unified", "walker2d_posonly")
+            c.num_envs = 8
+            c.update_every_env_steps = 64
+            c.iters_per_update = 4
+            c.warmup_steps = 128
+            c.batch_size = 64
+            c.seq_batch_chunks = 8
+            c.ctrl_hidden_dim = 64
+            c.enc_hidden_dim = 64
+            c.dyn_hidden_dim = 64
+            c.hist_hidden_dim = 32
+            c.eval_episodes = 4
+            c.save_checkpoints = False
+            return c
+
+        r11_old = mtr_old.train_clean_rl(
+            "walker2d_posonly",
+            seed=0,
+            cfg=_mk_c11(),
+            max_steps_override=2048,
+            eval_interval_override=512,
+            save_result=False,
+            verbose=False,
+        )
+        r11_new = mtr_new.train_clean_rl(
+            "walker2d_posonly",
+            seed=0,
+            cfg=_mk_c11(),
+            max_steps_override=2048,
+            eval_interval_override=512,
+            save_result=False,
+            verbose=False,
+        )
+        keys11 = (
+            "step",
+            "iqm_return",
+            "q_pred",
+            "v_ctrl_bias",
+            "eff_horizon",
+            "lam_phys",
+            "alpha",
+            "log_std",
+            "critic_grad_norm",
+            "actor_grad_norm",
+            "w_gae_mean",
+            "sf_c_t",
+        )
+        for co, cn in zip(r11_old["checkpoints"], r11_new["checkpoints"]):
+            for k in keys11:
+                assert co[k] == cn[k], f"v11 bit-identity mismatch vs 81b8ba0 at step={co['step']} key={k}: {co[k]} vs {cn[k]}"
+    print("[PASS] test_bit_identity_vs_81b8ba0 (2048 steps exact loss & return parity on v12_unified & v11_unified)")
+
+
 if __name__ == "__main__":
     test_policy_follow_scan()
     test_td_retrace_exact_properties()
@@ -1275,4 +1608,6 @@ if __name__ == "__main__":
     test_v10_freeze_and_paper_benchmark_smoke()
     test_v11_unified_invariants_and_smoke()
     test_v12_minimal_invariants_and_smoke()
-    print("ALL STAGE-0 V4..V12 INVARIANT TESTS PASSED!")
+    test_step1_v12_attribution_arms_and_push_t_guard()
+    test_bit_identity_vs_81b8ba0()
+    print("ALL STAGE-0 V4..V12 + WAVE-1 ATTRIBUTION + 81b8ba0 IDENTITY TESTS PASSED!")

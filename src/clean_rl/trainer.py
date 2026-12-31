@@ -7,6 +7,7 @@ import json
 import math
 import os
 from pathlib import Path
+import random
 import signal
 import threading
 import time
@@ -417,10 +418,18 @@ def train_clean_rl(
     idx05, idx95 = max(0, int(0.05 * (B - 1))), min(B - 1, int(0.95 * (B - 1)))
     mid_idx = B // 2
     mid_rec_idx = max(0, (int(round(B * cfg.recent_batch_frac))) // 2)
+    n_sort_old_v12 = max(1, int(B - round(B * cfg.recent_batch_frac)))
+    if n_sort_old_v12 < 20:
+        n_sort_old_v12 = B
+    idx05_old_v12 = max(0, int(0.05 * (n_sort_old_v12 - 1)))
+    idx95_old_v12 = min(n_sort_old_v12 - 1, int(0.95 * (n_sort_old_v12 - 1)))
     scale_floor_t = torch.tensor(float(cfg.scale_floor), dtype=torch.float32, device=device)
     perc_scale_ema = torch.tensor(1.0, dtype=torch.float32, device=device)
     mad_2std_ema = torch.tensor(1.0, dtype=torch.float32, device=device)
     gae_res_std_ema = torch.tensor(1.0, dtype=torch.float32, device=device)
+    perc_old_v12_ema = torch.zeros((), dtype=torch.float32, device=device)
+    td_var_v12_ema = torch.zeros((), dtype=torch.float32, device=device)
+    sigma_td_v12_ema = torch.tensor(float(cfg.scale_floor), dtype=torch.float32, device=device)
     ema_decay_gpu = torch.tensor(0.0, dtype=torch.float32, device=device)
     diag_buf = torch.zeros((17,), dtype=torch.float32, device=device)
     eff_h_sum_gpu = torch.zeros((), dtype=torch.float32, device=device)
@@ -683,8 +692,11 @@ def train_clean_rl(
         return env_idx, t_idx, r_cum + disc * v_boot, eff_h
 
     def run_single_update_body() -> None:
-        s_raw = torch.minimum(perc_scale_ema, 3.0 * mad_2std_ema)
-        s_base = torch.sqrt(s_raw.pow(2) + scale_floor_sq)
+        if cfg.use_v12_divisor:
+            s_base = torch.sqrt(torch.maximum(perc_old_v12_ema.pow(2), 4.0 * td_var_v12_ema) + scale_floor_sq)
+        else:
+            s_raw = torch.minimum(perc_scale_ema, 3.0 * mad_2std_ema)
+            s_base = torch.sqrt(s_raw.pow(2) + scale_floor_sq)
 
         if cfg.credit_mode in ("td1", "pol_follow"):
             for _ in range(K_crit - 1):
@@ -1309,9 +1321,31 @@ def train_clean_rl(
             perc_scale_ema.mul_(ema_decay_gpu).add_((1.0 - ema_decay_gpu) * b_p95)
             mad_2std_ema.mul_(ema_decay_gpu).add_((1.0 - ema_decay_gpu) * b_mad)
             gae_res_std_ema.mul_(ema_decay_gpu).add_((1.0 - ema_decay_gpu) * b_res_std)
-            ema_decay_gpu.fill_(0.99)
             s_raw_a = torch.minimum(perc_scale_ema, 3.0 * mad_2std_ema)
-            denom = torch.sqrt(s_raw_a.pow(2) + scale_floor_sq)
+            denom_v11 = torch.sqrt(s_raw_a.pow(2) + scale_floor_sq)
+            if cfg.use_v12_divisor or cfg.use_v12_actor_denom_only:
+                r_td_v12 = (G_tgt[B_old:] - q_on_mean_pre[B_old:]).detach() if B_rec > 0 else (G_tgt - q_on_mean_pre).detach()
+                r_td_fl_v12 = torch.where(
+                    ema_decay_gpu > 0.5,
+                    -3.0 * sigma_td_v12_ema,
+                    torch.full_like(sigma_td_v12_ema, -1e9),
+                )
+                td_var_v12_ema.mul_(ema_decay_gpu).add_(
+                    (1.0 - ema_decay_gpu) * torch.maximum(r_td_v12, r_td_fl_v12).pow(2).mean()
+                )
+                sigma_td_v12_ema.copy_(torch.sqrt(td_var_v12_ema + scale_floor_sq))
+                j_old_v12 = j_d[:B_old] if B_old >= 20 else j_d
+                sj_old_v12, _ = torch.sort(j_old_v12)
+                b_p95_old_v12 = torch.clamp(sj_old_v12[idx95_old_v12] - sj_old_v12[idx05_old_v12], min=0.0)
+                perc_old_v12_ema.mul_(ema_decay_gpu).add_((1.0 - ema_decay_gpu) * b_p95_old_v12)
+                ema_decay_gpu.fill_(0.99)
+                denom_v12 = torch.sqrt(torch.maximum(perc_old_v12_ema.pow(2), 4.0 * td_var_v12_ema) + scale_floor_sq)
+                denom_aux = denom_v12 if cfg.use_v12_divisor else denom_v11
+                denom = denom_v12
+            else:
+                ema_decay_gpu.fill_(0.99)
+                denom_aux = denom_v11
+                denom = denom_v11
 
         alpha = log_alpha.exp().detach()
         prox_act_drift = (pi_det - a_det_ema_0).pow(2).mean(dim=-1)
@@ -1342,12 +1376,12 @@ def train_clean_rl(
                         q_buf_4min = torch.minimum(q_on_pre, q_targ_min)
                         q_buf_ver = torch.where(exact_g, torch.minimum(q_buf_4min, G_tgt), torch.minimum(q_buf_cons, G_tgt))
                         agpi_scale = torch.minimum(
-                            denom,
+                            denom_aux,
                             torch.maximum(24.0 * sigma_gae, 8.0 * v_ep_0 + scale_floor_t),
                         )
                     else:
                         q_buf_ver = torch.where(exact_g, torch.minimum(q_buf_cons, G_tgt), q_buf_cons)
-                        agpi_scale = denom
+                        agpi_scale = denom_aux
                     w_agpi = torch.clamp(
                         ((q_buf_ver - q_pi_base) / agpi_scale - float(cfg.agpi_delta_gate))
                         / float(max(cfg.agpi_ramp, 1e-3)),
@@ -1383,10 +1417,10 @@ def train_clean_rl(
                         )
                         eta_gae = torch.maximum(
                             float(cfg.gae_res_sigma_gate) * gae_res_std_ema,
-                            float(cfg.gae_denom_gate) * denom,
+                            float(cfg.gae_denom_gate) * denom_aux,
                         )
                         s_gae = torch.maximum(
-                            torch.maximum(2.0 * gae_res_std_ema, float(cfg.gae_scale_denom_frac) * denom),
+                            torch.maximum(2.0 * gae_res_std_ema, float(cfg.gae_scale_denom_frac) * denom_aux),
                             scale_floor_t,
                         )
                     w_gae = rho_gae_0 * torch.tanh(F.relu(adv_gae - eta_gae) / s_gae)
@@ -1766,6 +1800,9 @@ def train_clean_rl(
                     "perc_scale_ema": float(perc_scale_ema.item()),
                     "mad_2std_ema": float(mad_2std_ema.item()),
                     "gae_res_std_ema": float(gae_res_std_ema.item()),
+                    "perc_old_v12_ema": float(perc_old_v12_ema.item()),
+                    "td_var_v12_ema": float(td_var_v12_ema.item()),
+                    "sigma_td_v12_ema": float(sigma_td_v12_ema.item()),
                     "ema_decay_gpu": float(ema_decay_gpu.item()),
                     "ns_sf_stats": {
                         "ns_step": float(ns_step_gpu.item()),
@@ -1823,6 +1860,36 @@ def train_clean_rl(
             delta_inv_rms_override=dir_np,
         )
         ev = evaluate_policy(task_id, ev_act, num_episodes=cfg.eval_episodes)
+        if cfg.eval_live_actor:
+            py_rng_s = random.getstate()
+            np_rng_s = np.random.get_state()
+            cpu_rng_s = torch.get_rng_state()
+            cuda_rng_s = torch.cuda.get_rng_state_all() if device.type == "cuda" else None
+            try:
+                live_ev_act = CleanCPUEvalActor(
+                    enc_targ if cfg.use_ema_target_rms else encoder,
+                    actor,
+                    obs_rms,
+                    delta_rms,
+                    obs_dim,
+                    act_dim,
+                    W,
+                    cfg.obs_clip,
+                    cfg.delta_clip,
+                    obs_mean_override=om_np,
+                    obs_inv_std_override=ois_np,
+                    delta_inv_rms_override=dir_np,
+                )
+                live_ev = evaluate_policy(task_id, live_ev_act, num_episodes=cfg.eval_episodes)
+                ev["live_iqm_return"] = float(live_ev["iqm_return"])
+                if "success_rate" in live_ev:
+                    ev["live_success_rate"] = float(live_ev["success_rate"])
+            finally:
+                random.setstate(py_rng_s)
+                np.random.set_state(np_rng_s)
+                torch.set_rng_state(cpu_rng_s)
+                if cuda_rng_s is not None:
+                    torch.cuda.set_rng_state_all(cuda_rng_s)
         ev["step"] = int(step_num)
         ev["wall_time_sec"] = round(time.perf_counter() - t0, 3)
         ev["actual_env_steps"] = int(buffer.total_steps)
@@ -1956,8 +2023,11 @@ def train_clean_rl(
                 ar1_t = torch.as_tensor(ar1_eps, dtype=torch.float32, device=device)
                 ar1_act_t = torch.tanh(mu_c + std_c * ar1_t)
 
-                s_raw = torch.minimum(perc_scale_ema, 3.0 * mad_2std_ema)
-                s_sc = torch.sqrt(s_raw.pow(2) + scale_floor_sq)
+                if cfg.use_v12_divisor:
+                    s_sc = torch.sqrt(torch.maximum(perc_old_v12_ema.pow(2), 4.0 * td_var_v12_ema) + scale_floor_sq)
+                else:
+                    s_raw = torch.minimum(perc_scale_ema, 3.0 * mad_2std_ema)
+                    s_sc = torch.sqrt(s_raw.pow(2) + scale_floor_sq)
 
                 if cfg.expl_optimism_beta > 0.0:
                     eps_new = torch.randn_like(mu_c)
@@ -2468,6 +2538,11 @@ def train_clean_rl(
                     perc_scale_ema.fill_(float(ck.get("perc_scale_ema", 1.0)))
                     mad_2std_ema.fill_(float(ck.get("mad_2std_ema", 1.0)))
                     gae_res_std_ema.fill_(float(ck.get("gae_res_std_ema", 1.0)))
+                    perc_old_v12_ema.fill_(float(ck.get("perc_old_v12_ema", 0.0)))
+                    td_var_v12_ema.fill_(float(ck.get("td_var_v12_ema", 0.0)))
+                    sigma_td_v12_ema.fill_(
+                        float(ck.get("sigma_td_v12_ema", math.sqrt(float(td_var_v12_ema.item()) + scale_floor_sq)))
+                    )
                     ema_decay_gpu.fill_(float(ck.get("ema_decay_gpu", 0.99)))
                     ns_st = ck.get("ns_sf_stats", None)
                     if isinstance(ns_st, dict):
@@ -2622,6 +2697,29 @@ def train_clean_rl(
     d_final = diag_buf.detach().cpu().numpy()
     last3_cks = checkpoints[-3:] if len(checkpoints) >= 3 else checkpoints
     late3_iqm = float(np.mean([c["iqm_return"] for c in last3_cks]))
+    late3_succ = (
+        round(float(np.mean([c["success_rate"] for c in last3_cks if "success_rate" in c])), 4)
+        if any("success_rate" in c for c in last3_cks)
+        else None
+    )
+    tail10_cks = [c for c in checkpoints if int(c["step"]) >= int(math.ceil(0.90 * float(budget_steps)))] or checkpoints[-1:]
+    last10pct_iqm = float(np.mean([c["iqm_return"] for c in tail10_cks]))
+    last10pct_live_iqm = (
+        round(float(np.mean([c["live_iqm_return"] for c in tail10_cks if "live_iqm_return" in c])), 3)
+        if any("live_iqm_return" in c for c in tail10_cks)
+        else None
+    )
+    last10pct_succ = (
+        round(float(np.mean([c["success_rate"] for c in tail10_cks if "success_rate" in c])), 4)
+        if any("success_rate" in c for c in tail10_cks)
+        else None
+    )
+
+    def _first_step_above_tr(thr_val: float) -> Optional[int]:
+        for ck_s in checkpoints:
+            if float(ck_s["iqm_return"]) > thr_val:
+                return int(ck_s["step"])
+        return None
     extra = {
         "budget_steps_actual": int(budget_steps),
         "total_env_steps": int(env_steps),
@@ -2631,6 +2729,12 @@ def train_clean_rl(
         "utd": round(utd, 4),
         "critic_utd": round(utd * K_crit, 4),
         "late3_iqm_return": round(late3_iqm, 3),
+        "last10pct_iqm_return": round(last10pct_iqm, 3),
+        "last10pct_live_iqm_return": last10pct_live_iqm,
+        "last10pct_success_rate": last10pct_succ,
+        "first_step_gt100": _first_step_above_tr(100.0),
+        "first_step_gt2000": _first_step_above_tr(2000.0),
+        "first_step_gt4000": _first_step_above_tr(4000.0),
         "nan_count": int(nan_count),
         "final_eff_horizon": round(float(checkpoints[-1].get("eff_horizon", d_final[3])), 3),
         "mean_eff_horizon": round(float(np.mean([c.get("eff_horizon", 1.0) for c in checkpoints[1:]])), 3)
@@ -2666,6 +2770,13 @@ def train_clean_rl(
         payload = json.loads(out_path.read_text())
         payload["budget_steps"] = int(budget_steps)
         payload["late3_iqm_return"] = round(late3_iqm, 3)
+        payload["last10pct_iqm_return"] = round(last10pct_iqm, 3)
+        if last10pct_live_iqm is not None:
+            payload["last10pct_live_iqm_return"] = last10pct_live_iqm
+        if late3_succ is not None:
+            payload["late3_success_rate"] = late3_succ
+        if last10pct_succ is not None:
+            payload["last10pct_success_rate"] = last10pct_succ
         out_path.write_text(json.dumps(payload, indent=2))
 
     return {"checkpoints": checkpoints, "extra_metrics": extra}

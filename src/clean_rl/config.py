@@ -193,3 +193,6 @@ class CleanRLConfig:
     use_cuda_graph: bool = True
     save_checkpoints: bool = True
     save_every_eval_ckpt: bool = False
+    use_v12_divisor: bool = False  # Step-1 reverse attribution: use v12 B_old max(P95_old, 2*sigma_td) in all scales
+    use_v12_actor_denom_only: bool = False  # Pure single-change reverse attribution: swap ONLY actor loss denom
+    eval_live_actor: bool = True
