@@ -1,0 +1,195 @@
+{"arm": "v8_opt_unified", "task": "walker2d_posonly", "seed": 0, "priority": "front", "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave8"}
+{"arm": "v8_opt_unified", "task": "hopper_delayed50", "seed": 0, "priority": "front", "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave8"}
+{"arm": "v8_opt_unified", "task": "dmc_cartpole_sparse", "seed": 0, "priority": "front", "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave8"}
+{"arm": "v8_opt_unified", "task": "dmc_humanoid_walk", "seed": 0, "priority": "front", "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave8"}
+{"arm": "v8_opt_unified", "task": "ms3_unitree_g1_place_apple", "seed": 0, "priority": "front", "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave8"}
+{"arm": "v8_opt_unified", "task": "adroit_hand_door", "seed": 0, "priority": "front", "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave8"}
+{"arm": "v8_opt_unified", "task": "ms3_stack_cube", "seed": 0, "priority": "front", "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave8"}
+{"arm": "v8_opt_unified", "task": "halfcheetah_latentphys", "seed": 0, "priority": "front", "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave8"}
+{"arm": "v8_opt_unified", "task": "humanoid", "seed": 0, "priority": "front", "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave8"}
+{"arm": "v8_opt_unified", "task": "mw_peg_insert", "seed": 0, "priority": "front", "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave8"}
+{"arm": "v8_opt_unified", "task": "mw_drawer_open", "seed": 0, "priority": "front", "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave8"}
+{"arm": "v8_opt_unified", "task": "ms3_peg_insert_side", "seed": 0, "priority": "front", "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave8"}
+{"arm": "v8_opt_unified", "task": "dmc_dog_run", "seed": 0, "priority": "front", "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave8"}
+{"arm": "v8_opt_unified", "task": "dmc_humanoid_run", "seed": 0, "priority": "front", "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave8"}
+{"arm": "v8_opt_unified", "task": "ant", "seed": 0, "priority": "front", "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave8"}
+{"arm": "v8_laprop_only", "task": "walker2d_posonly", "seed": 0, "priority": "front", "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave8"}
+{"arm": "v8_laprop_only", "task": "hopper_delayed50", "seed": 0, "priority": "front", "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave8"}
+{"arm": "v8_laprop_only", "task": "dmc_cartpole_sparse", "seed": 0, "priority": "front", "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave8"}
+{"arm": "v8_laprop_only", "task": "dmc_humanoid_walk", "seed": 0, "priority": "front", "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave8"}
+{"arm": "v8_opt_unified", "task": "walker2d_posonly", "seed": 1, "priority": "front", "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave8"}
+{"arm": "v8_opt_unified", "task": "hopper_delayed50", "seed": 1, "priority": "front", "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave8"}
+{"arm": "v8_opt_unified", "task": "dmc_cartpole_sparse", "seed": 1, "priority": "front", "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave8"}
+{"arm": "v8_opt_unified", "task": "dmc_humanoid_walk", "seed": 1, "priority": "front", "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave8"}
+{"arm": "v8_opt_unified", "task": "ms3_unitree_g1_place_apple", "seed": 1, "priority": "front", "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave8"}
+{"arm": "v8_opt_unified", "task": "adroit_hand_door", "seed": 1, "priority": "front", "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave8"}
+{"arm": "v8_opt_unified", "task": "ms3_stack_cube", "seed": 1, "priority": "front", "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave8"}
+{"arm": "v8_opt_unified", "task": "halfcheetah_latentphys", "seed": 1, "priority": "front", "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave8"}
+{"arm": "v8_opt_unified", "task": "humanoid", "seed": 1, "priority": "front", "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave8"}
+{"arm": "v8_opt_unified", "task": "mw_peg_insert", "seed": 1, "priority": "front", "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave8"}
+{"arm": "v8_opt_unified", "task": "mw_drawer_open", "seed": 1, "priority": "front", "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave8"}
+{"arm": "v8_opt_unified", "task": "ms3_peg_insert_side", "seed": 1, "priority": "front", "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave8"}
+{"arm": "v8_opt_unified", "task": "dmc_dog_run", "seed": 1, "priority": "front", "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave8"}
+{"arm": "v8_opt_unified", "task": "dmc_humanoid_run", "seed": 1, "priority": "front", "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave8"}
+{"arm": "v8_opt_unified", "task": "ant", "seed": 1, "priority": "front", "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave8"}
+{"arm": "v8_laprop_only", "task": "walker2d_posonly", "seed": 1, "priority": "front", "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave8"}
+{"arm": "v8_laprop_only", "task": "hopper_delayed50", "seed": 1, "priority": "front", "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave8"}
+{"arm": "v8_laprop_only", "task": "dmc_cartpole_sparse", "seed": 1, "priority": "front", "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave8"}
+{"arm": "v8_laprop_only", "task": "dmc_humanoid_walk", "seed": 1, "priority": "front", "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave8"}
+{"arm": "v8_opt_unified", "task": "walker2d_posonly", "seed": 2, "priority": "front", "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave8"}
+{"arm": "v8_opt_unified", "task": "hopper_delayed50", "seed": 2, "priority": "front", "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave8"}
+{"arm": "v8_opt_unified", "task": "dmc_cartpole_sparse", "seed": 2, "priority": "front", "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave8"}
+{"arm": "v8_opt_unified", "task": "dmc_humanoid_walk", "seed": 2, "priority": "front", "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave8"}
+{"arm": "v8_opt_unified", "task": "ms3_unitree_g1_place_apple", "seed": 2, "priority": "front", "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave8"}
+{"arm": "v8_opt_unified", "task": "adroit_hand_door", "seed": 2, "priority": "front", "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave8"}
+{"arm": "v8_opt_unified", "task": "ms3_stack_cube", "seed": 2, "priority": "front", "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave8"}
+{"arm": "v8_opt_unified", "task": "halfcheetah_latentphys", "seed": 2, "priority": "front", "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave8"}
+{"arm": "v8_opt_unified", "task": "humanoid", "seed": 2, "priority": "front", "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave8"}
+{"arm": "v8_opt_unified", "task": "mw_peg_insert", "seed": 2, "priority": "front", "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave8"}
+{"arm": "v8_opt_unified", "task": "mw_drawer_open", "seed": 2, "priority": "front", "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave8"}
+{"arm": "v8_opt_unified", "task": "ms3_peg_insert_side", "seed": 2, "priority": "front", "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave8"}
+{"arm": "v8_opt_unified", "task": "dmc_dog_run", "seed": 2, "priority": "front", "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave8"}
+{"arm": "v8_opt_unified", "task": "dmc_humanoid_run", "seed": 2, "priority": "front", "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave8"}
+{"arm": "v8_opt_unified", "task": "ant", "seed": 2, "priority": "front", "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave8"}
+{"arm": "v8_laprop_only", "task": "walker2d_posonly", "seed": 2, "priority": "front", "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave8"}
+{"arm": "v8_laprop_only", "task": "hopper_delayed50", "seed": 2, "priority": "front", "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave8"}
+{"arm": "v8_laprop_only", "task": "dmc_cartpole_sparse", "seed": 2, "priority": "front", "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave8"}
+{"arm": "v8_laprop_only", "task": "dmc_humanoid_walk", "seed": 2, "priority": "front", "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave8"}
+{"arm": "v7_gae_unified", "task": "ms3_unitree_g1_place_apple", "seed": 0, "priority": "front", "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave7"}
+{"arm": "v7_gae_unified", "task": "adroit_hand_door", "seed": 0, "priority": "front", "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave7"}
+{"arm": "v7_gae_unified", "task": "ms3_stack_cube", "seed": 0, "priority": "front", "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave7"}
+{"arm": "v7_gae_unified", "task": "ms3_peg_insert_side", "seed": 0, "priority": "front", "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave7"}
+{"arm": "v7_gae_unified", "task": "dmc_humanoid_walk", "seed": 0, "priority": "front", "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave7"}
+{"arm": "v7_gae_unified", "task": "walker2d_posonly", "seed": 0, "priority": "front", "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave7"}
+{"arm": "v7_gae_unified", "task": "hopper_delayed50", "seed": 0, "priority": "front", "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave7"}
+{"arm": "v7_gae_unified", "task": "dmc_cartpole_sparse", "seed": 0, "priority": "front", "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave7"}
+{"arm": "v7_gae_unified", "task": "halfcheetah_latentphys", "seed": 0, "priority": "front", "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave7"}
+{"arm": "v7_gae_unified", "task": "humanoid", "seed": 0, "priority": "front", "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave7"}
+{"arm": "v7_gae_unified", "task": "mw_peg_insert", "seed": 0, "priority": "front", "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave7"}
+{"arm": "v7_gae_unified", "task": "mw_drawer_open", "seed": 0, "priority": "front", "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave7"}
+{"arm": "v7_gae_unified", "task": "ms3_unitree_g1_transport_box", "seed": 0, "priority": "front", "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave7"}
+{"arm": "v7_gae_unified", "task": "dmc_dog_run", "seed": 0, "priority": "front", "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave7"}
+{"arm": "v7_gae_unified", "task": "dmc_humanoid_run", "seed": 0, "priority": "front", "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave7"}
+{"arm": "v7_gae_unified", "task": "ms3_unitree_g1_place_apple", "seed": 1, "priority": "front", "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave7"}
+{"arm": "v7_gae_unified", "task": "adroit_hand_door", "seed": 1, "priority": "front", "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave7"}
+{"arm": "v7_gae_unified", "task": "ms3_stack_cube", "seed": 1, "priority": "front", "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave7"}
+{"arm": "v7_gae_unified", "task": "ms3_peg_insert_side", "seed": 1, "priority": "front", "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave7"}
+{"arm": "v7_gae_unified", "task": "dmc_humanoid_walk", "seed": 1, "priority": "front", "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave7"}
+{"arm": "v7_gae_unified", "task": "walker2d_posonly", "seed": 1, "priority": "front", "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave7"}
+{"arm": "v7_gae_unified", "task": "hopper_delayed50", "seed": 1, "priority": "front", "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave7"}
+{"arm": "v7_gae_unified", "task": "dmc_cartpole_sparse", "seed": 1, "priority": "front", "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave7"}
+{"arm": "v7_gae_unified", "task": "halfcheetah_latentphys", "seed": 1, "priority": "front", "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave7"}
+{"arm": "v7_gae_unified", "task": "humanoid", "seed": 1, "priority": "front", "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave7"}
+{"arm": "v7_gae_unified", "task": "mw_peg_insert", "seed": 1, "priority": "front", "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave7"}
+{"arm": "v7_gae_unified", "task": "mw_drawer_open", "seed": 1, "priority": "front", "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave7"}
+{"arm": "v7_gae_unified", "task": "ms3_unitree_g1_transport_box", "seed": 1, "priority": "front", "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave7"}
+{"arm": "v7_gae_unified", "task": "dmc_dog_run", "seed": 1, "priority": "front", "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave7"}
+{"arm": "v7_gae_unified", "task": "dmc_humanoid_run", "seed": 1, "priority": "front", "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave7"}
+{"arm": "v7_gae_unified", "task": "ms3_unitree_g1_place_apple", "seed": 2, "priority": "front", "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave7"}
+{"arm": "v7_gae_unified", "task": "adroit_hand_door", "seed": 2, "priority": "front", "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave7"}
+{"arm": "v7_gae_unified", "task": "ms3_stack_cube", "seed": 2, "priority": "front", "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave7"}
+{"arm": "v7_gae_unified", "task": "ms3_peg_insert_side", "seed": 2, "priority": "front", "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave7"}
+{"arm": "v7_gae_unified", "task": "dmc_humanoid_walk", "seed": 2, "priority": "front", "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave7"}
+{"arm": "v7_gae_unified", "task": "walker2d_posonly", "seed": 2, "priority": "front", "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave7"}
+{"arm": "v7_gae_unified", "task": "hopper_delayed50", "seed": 2, "priority": "front", "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave7"}
+{"arm": "v7_gae_unified", "task": "dmc_cartpole_sparse", "seed": 2, "priority": "front", "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave7"}
+{"arm": "v7_gae_unified", "task": "halfcheetah_latentphys", "seed": 2, "priority": "front", "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave7"}
+{"arm": "v7_gae_unified", "task": "humanoid", "seed": 2, "priority": "front", "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave7"}
+{"arm": "v7_gae_unified", "task": "mw_peg_insert", "seed": 2, "priority": "front", "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave7"}
+{"arm": "v7_gae_unified", "task": "mw_drawer_open", "seed": 2, "priority": "front", "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave7"}
+{"arm": "v7_gae_unified", "task": "ms3_unitree_g1_transport_box", "seed": 2, "priority": "front", "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave7"}
+{"arm": "v7_gae_unified", "task": "dmc_dog_run", "seed": 2, "priority": "front", "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave7"}
+{"arm": "v7_gae_unified", "task": "dmc_humanoid_run", "seed": 2, "priority": "front", "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave7"}
+{"arm": "v7_critic_gae_only", "task": "dmc_humanoid_walk", "seed": 0, "priority": "front", "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave7"}
+{"arm": "v7_critic_gae_only", "task": "walker2d_posonly", "seed": 0, "priority": "front", "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave7"}
+{"arm": "v7_critic_gae_only", "task": "hopper_delayed50", "seed": 0, "priority": "front", "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave7"}
+{"arm": "v7_critic_gae_only", "task": "dmc_cartpole_sparse", "seed": 0, "priority": "front", "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave7"}
+{"arm": "v7_critic_gae_only", "task": "dmc_humanoid_walk", "seed": 1, "priority": "front", "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave7"}
+{"arm": "v7_critic_gae_only", "task": "walker2d_posonly", "seed": 1, "priority": "front", "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave7"}
+{"arm": "v7_critic_gae_only", "task": "hopper_delayed50", "seed": 1, "priority": "front", "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave7"}
+{"arm": "v7_critic_gae_only", "task": "dmc_cartpole_sparse", "seed": 1, "priority": "front", "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave7"}
+{"arm": "v7_critic_gae_only", "task": "dmc_humanoid_walk", "seed": 2, "priority": "front", "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave7"}
+{"arm": "v7_critic_gae_only", "task": "walker2d_posonly", "seed": 2, "priority": "front", "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave7"}
+{"arm": "v7_critic_gae_only", "task": "hopper_delayed50", "seed": 2, "priority": "front", "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave7"}
+{"arm": "v7_critic_gae_only", "task": "dmc_cartpole_sparse", "seed": 2, "priority": "front", "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave7"}
+{"arm": "v6_unified", "task": "ms3_unitree_g1_place_apple", "seed": 0, "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave6"}
+{"arm": "v6_unified", "task": "ms3_peg_insert_side", "seed": 0, "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave6"}
+{"arm": "v6_unified", "task": "adroit_hand_door", "seed": 0, "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave6"}
+{"arm": "v6_unified", "task": "ms3_stack_cube", "seed": 0, "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave6"}
+{"arm": "v6_unified", "task": "walker2d_posonly", "seed": 0, "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave6"}
+{"arm": "v6_unified", "task": "hopper_delayed50", "seed": 0, "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave6"}
+{"arm": "v6_unified", "task": "dmc_humanoid_walk", "seed": 0, "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave6"}
+{"arm": "v6_unified", "task": "dmc_cartpole_sparse", "seed": 0, "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave6"}
+{"arm": "v6_unified", "task": "halfcheetah_latentphys", "seed": 0, "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave6"}
+{"arm": "v6_unified", "task": "humanoid", "seed": 0, "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave6"}
+{"arm": "v6_unified", "task": "mw_peg_insert", "seed": 0, "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave6"}
+{"arm": "v6_unified", "task": "mw_drawer_open", "seed": 0, "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave6"}
+{"arm": "v6_unified", "task": "ms3_unitree_g1_transport_box", "seed": 0, "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave6"}
+{"arm": "v6_unified", "task": "adroit_hand_pen", "seed": 0, "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave6"}
+{"arm": "v6_unified", "task": "dmc_humanoid_run", "seed": 0, "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave6"}
+{"arm": "v6_unified", "task": "ms3_unitree_g1_place_apple", "seed": 1, "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave6"}
+{"arm": "v6_unified", "task": "ms3_peg_insert_side", "seed": 1, "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave6"}
+{"arm": "v6_unified", "task": "adroit_hand_door", "seed": 1, "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave6"}
+{"arm": "v6_unified", "task": "ms3_stack_cube", "seed": 1, "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave6"}
+{"arm": "v6_unified", "task": "walker2d_posonly", "seed": 1, "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave6"}
+{"arm": "v6_unified", "task": "hopper_delayed50", "seed": 1, "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave6"}
+{"arm": "v6_unified", "task": "dmc_humanoid_walk", "seed": 1, "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave6"}
+{"arm": "v6_unified", "task": "dmc_cartpole_sparse", "seed": 1, "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave6"}
+{"arm": "v6_unified", "task": "halfcheetah_latentphys", "seed": 1, "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave6"}
+{"arm": "v6_unified", "task": "humanoid", "seed": 1, "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave6"}
+{"arm": "v6_unified", "task": "mw_peg_insert", "seed": 1, "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave6"}
+{"arm": "v6_unified", "task": "mw_drawer_open", "seed": 1, "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave6"}
+{"arm": "v6_unified", "task": "ms3_unitree_g1_transport_box", "seed": 1, "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave6"}
+{"arm": "v6_unified", "task": "adroit_hand_pen", "seed": 1, "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave6"}
+{"arm": "v6_unified", "task": "dmc_humanoid_run", "seed": 1, "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave6"}
+{"arm": "v6_unified", "task": "ms3_unitree_g1_place_apple", "seed": 2, "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave6"}
+{"arm": "v6_unified", "task": "ms3_peg_insert_side", "seed": 2, "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave6"}
+{"arm": "v6_unified", "task": "adroit_hand_door", "seed": 2, "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave6"}
+{"arm": "v6_unified", "task": "ms3_stack_cube", "seed": 2, "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave6"}
+{"arm": "v6_unified", "task": "walker2d_posonly", "seed": 2, "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave6"}
+{"arm": "v6_unified", "task": "hopper_delayed50", "seed": 2, "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave6"}
+{"arm": "v6_unified", "task": "dmc_humanoid_walk", "seed": 2, "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave6"}
+{"arm": "v6_unified", "task": "dmc_cartpole_sparse", "seed": 2, "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave6"}
+{"arm": "v6_unified", "task": "halfcheetah_latentphys", "seed": 2, "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave6"}
+{"arm": "v6_unified", "task": "humanoid", "seed": 2, "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave6"}
+{"arm": "v6_unified", "task": "mw_peg_insert", "seed": 2, "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave6"}
+{"arm": "v6_unified", "task": "mw_drawer_open", "seed": 2, "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave6"}
+{"arm": "v6_unified", "task": "ms3_unitree_g1_transport_box", "seed": 2, "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave6"}
+{"arm": "v6_unified", "task": "adroit_hand_pen", "seed": 2, "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave6"}
+{"arm": "v6_unified", "task": "dmc_humanoid_run", "seed": 2, "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave6"}
+{"arm": "v5_unified", "task": "ms3_unitree_g1_place_apple", "seed": 0, "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave5"}
+{"arm": "v5_no_agpi", "task": "ms3_unitree_g1_place_apple", "seed": 0, "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave5"}
+{"arm": "v5_unified", "task": "walker2d_posonly", "seed": 0, "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave5"}
+{"arm": "v5_no_agpi", "task": "walker2d_posonly", "seed": 0, "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave5"}
+{"arm": "v5_unified", "task": "hopper_delayed50", "seed": 0, "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave5"}
+{"arm": "v5_no_agpi", "task": "hopper_delayed50", "seed": 0, "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave5"}
+{"arm": "v5_unified", "task": "dmc_humanoid_walk", "seed": 0, "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave5"}
+{"arm": "v5_no_agpi", "task": "dmc_humanoid_walk", "seed": 0, "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave5"}
+{"arm": "v5_unified", "task": "adroit_hand_door", "seed": 0, "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave5"}
+{"arm": "v5_no_agpi", "task": "adroit_hand_door", "seed": 0, "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave5"}
+{"arm": "v5_unified", "task": "ms3_stack_cube", "seed": 0, "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave5"}
+{"arm": "v5_no_agpi", "task": "ms3_stack_cube", "seed": 0, "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave5"}
+{"arm": "v5_unified", "task": "ms3_unitree_g1_place_apple", "seed": 1, "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave5"}
+{"arm": "v5_no_agpi", "task": "ms3_unitree_g1_place_apple", "seed": 1, "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave5"}
+{"arm": "v5_unified", "task": "walker2d_posonly", "seed": 1, "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave5"}
+{"arm": "v5_no_agpi", "task": "walker2d_posonly", "seed": 1, "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave5"}
+{"arm": "v5_unified", "task": "hopper_delayed50", "seed": 1, "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave5"}
+{"arm": "v5_no_agpi", "task": "hopper_delayed50", "seed": 1, "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave5"}
+{"arm": "v5_unified", "task": "dmc_humanoid_walk", "seed": 1, "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave5"}
+{"arm": "v5_no_agpi", "task": "dmc_humanoid_walk", "seed": 1, "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave5"}
+{"arm": "v5_unified", "task": "adroit_hand_door", "seed": 1, "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave5"}
+{"arm": "v5_no_agpi", "task": "adroit_hand_door", "seed": 1, "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave5"}
+{"arm": "v5_unified", "task": "ms3_stack_cube", "seed": 1, "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave5"}
+{"arm": "v5_no_agpi", "task": "ms3_stack_cube", "seed": 1, "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave5"}
+{"arm": "v5_unified", "task": "ms3_unitree_g1_place_apple", "seed": 2, "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave5"}
+{"arm": "v5_no_agpi", "task": "ms3_unitree_g1_place_apple", "seed": 2, "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave5"}
+{"arm": "v5_unified", "task": "walker2d_posonly", "seed": 2, "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave5"}
+{"arm": "v5_no_agpi", "task": "walker2d_posonly", "seed": 2, "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave5"}
+{"arm": "v5_unified", "task": "hopper_delayed50", "seed": 2, "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave5"}
+{"arm": "v5_no_agpi", "task": "hopper_delayed50", "seed": 2, "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave5"}
+{"arm": "v5_unified", "task": "dmc_humanoid_walk", "seed": 2, "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave5"}
+{"arm": "v5_no_agpi", "task": "dmc_humanoid_walk", "seed": 2, "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave5"}
+{"arm": "v5_unified", "task": "adroit_hand_door", "seed": 2, "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave5"}
+{"arm": "v5_no_agpi", "task": "adroit_hand_door", "seed": 2, "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave5"}
+{"arm": "v5_unified", "task": "ms3_stack_cube", "seed": 2, "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave5"}
+{"arm": "v5_no_agpi", "task": "ms3_stack_cube", "seed": 2, "results_dir": "/data/jiefeng/agent-exploration/rl/results/clean_rl_wave5"}

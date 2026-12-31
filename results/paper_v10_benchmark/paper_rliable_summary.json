@@ -1,0 +1,639 @@
+{
+  "timestamp_sec": 1798739283.4,
+  "results_dir": "/data/jiefeng/agent-exploration/rl/results/paper_v10_benchmark",
+  "ref_algo": "v12_unified",
+  "set_a_19_rliable": {
+    "v12_unified": {
+      "n_tasks_present": 17,
+      "n_runs_total": 30,
+      "iqm": 0.7535,
+      "iqm_ci95": [
+        0.6072,
+        0.8726
+      ],
+      "mean": 0.6577,
+      "median": 0.7938,
+      "optimality_gap": 0.3517,
+      "prob_ref_improves_over_this": null,
+      "find_rate": 0.8,
+      "keep_retention_mean": 0.9473,
+      "keep_loss_lt50_rate": 0.0417
+    },
+    "v11_unified": {
+      "n_tasks_present": 18,
+      "n_runs_total": 28,
+      "iqm": 0.861,
+      "iqm_ci95": [
+        0.7886,
+        0.8963
+      ],
+      "mean": 0.7849,
+      "median": 0.8741,
+      "optimality_gap": 0.2279,
+      "prob_ref_improves_over_this": 0.3562,
+      "find_rate": 0.9643,
+      "keep_retention_mean": 0.9346,
+      "keep_loss_lt50_rate": 0.037
+    },
+    "v10_unified": {
+      "n_tasks_present": 9,
+      "n_runs_total": 26,
+      "iqm": 0.7225,
+      "iqm_ci95": [
+        0.6349,
+        0.8002
+      ],
+      "mean": 0.6643,
+      "median": 0.7167,
+      "optimality_gap": 0.3357,
+      "prob_ref_improves_over_this": 0.537,
+      "find_rate": 0.8846,
+      "keep_retention_mean": 0.9139,
+      "keep_loss_lt50_rate": 0.0435
+    },
+    "simbav2_sac_m_hist16_ar1": {
+      "n_tasks_present": 8,
+      "n_runs_total": 8,
+      "iqm": 0.4348,
+      "iqm_ci95": [
+        0.4348,
+        0.4348
+      ],
+      "mean": 0.4485,
+      "median": 0.4285,
+      "optimality_gap": 0.5515,
+      "prob_ref_improves_over_this": 0.875,
+      "find_rate": 0.75,
+      "keep_retention_mean": 0.997,
+      "keep_loss_lt50_rate": 0.0
+    },
+    "v10_td1_matched": {
+      "n_tasks_present": 1,
+      "n_runs_total": 1,
+      "iqm": 0.9375,
+      "iqm_ci95": [
+        0.9375,
+        0.9375
+      ],
+      "mean": 0.9375,
+      "median": 0.9375,
+      "optimality_gap": 0.0625,
+      "prob_ref_improves_over_this": 1.0,
+      "find_rate": 1.0,
+      "keep_retention_mean": 0.9375,
+      "keep_loss_lt50_rate": 0.0
+    },
+    "v12_no_bregman_pull": {
+      "n_tasks_present": 2,
+      "n_runs_total": 6,
+      "iqm": 0.9101,
+      "iqm_ci95": [
+        0.4319,
+        1.1
+      ],
+      "mean": 0.8184,
+      "median": 1.0,
+      "optimality_gap": 0.2282,
+      "prob_ref_improves_over_this": 0.3889,
+      "find_rate": 1.0,
+      "keep_retention_mean": 0.8351,
+      "keep_loss_lt50_rate": 0.1667
+    },
+    "v12_no_eval_ema": {
+      "n_tasks_present": 1,
+      "n_runs_total": 3,
+      "iqm": 0.6853,
+      "iqm_ci95": [
+        0.3953,
+        1.0433
+      ],
+      "mean": 0.6853,
+      "median": 0.6173,
+      "optimality_gap": 0.3291,
+      "prob_ref_improves_over_this": 0.6667,
+      "find_rate": 1.0,
+      "keep_retention_mean": 0.7229,
+      "keep_loss_lt50_rate": 0.0
+    },
+    "v12_no_mve": {
+      "n_tasks_present": 4,
+      "n_runs_total": 12,
+      "iqm": 0.6449,
+      "iqm_ci95": [
+        0.5483,
+        0.7695
+      ],
+      "mean": 0.6398,
+      "median": 0.6582,
+      "optimality_gap": 0.3635,
+      "prob_ref_improves_over_this": 0.4167,
+      "find_rate": 0.9167,
+      "keep_retention_mean": 0.9087,
+      "keep_loss_lt50_rate": 0.0
+    },
+    "v12_no_subspace_probes": {
+      "n_tasks_present": 2,
+      "n_runs_total": 6,
+      "iqm": 0.8839,
+      "iqm_ci95": [
+        0.6525,
+        1.0757
+      ],
+      "mean": 0.8455,
+      "median": 0.9062,
+      "optimality_gap": 0.1867,
+      "prob_ref_improves_over_this": 0.3611,
+      "find_rate": 1.0,
+      "keep_retention_mean": 0.8476,
+      "keep_loss_lt50_rate": 0.1667
+    },
+    "v12_td1": {
+      "n_tasks_present": 3,
+      "n_runs_total": 9,
+      "iqm": 0.6303,
+      "iqm_ci95": [
+        0.475,
+        0.7274
+      ],
+      "mean": 0.6314,
+      "median": 0.7416,
+      "optimality_gap": 0.3686,
+      "prob_ref_improves_over_this": 0.6296,
+      "find_rate": 1.0,
+      "keep_retention_mean": 0.9086,
+      "keep_loss_lt50_rate": 0.0
+    }
+  },
+  "set_b_16_heldout_rliable": {
+    "v12_unified": {
+      "n_tasks_present": 16,
+      "n_runs_total": 26,
+      "iqm": 0.453,
+      "iqm_ci95": [
+        0.3866,
+        0.5279
+      ],
+      "mean": 0.4871,
+      "median": 0.2694,
+      "optimality_gap": 0.5129,
+      "prob_ref_improves_over_this": null,
+      "find_rate": 0.5,
+      "keep_retention_mean": 0.9941,
+      "keep_loss_lt50_rate": 0.0
+    },
+    "v11_unified": {
+      "n_tasks_present": 16,
+      "n_runs_total": 21,
+      "iqm": 0.5366,
+      "iqm_ci95": [
+        0.4525,
+        0.62
+      ],
+      "mean": 0.5479,
+      "median": 0.4801,
+      "optimality_gap": 0.4521,
+      "prob_ref_improves_over_this": 0.4688,
+      "find_rate": 0.7619,
+      "keep_retention_mean": 0.869,
+      "keep_loss_lt50_rate": 0.125
+    },
+    "v10_unified": {
+      "n_tasks_present": 15,
+      "n_runs_total": 29,
+      "iqm": 0.5892,
+      "iqm_ci95": [
+        0.5538,
+        0.6214
+      ],
+      "mean": 0.5601,
+      "median": 0.5359,
+      "optimality_gap": 0.4399,
+      "prob_ref_improves_over_this": 0.363,
+      "find_rate": 0.7586,
+      "keep_retention_mean": 0.9428,
+      "keep_loss_lt50_rate": 0.0455
+    },
+    "simbav2_sac_m_hist16_ar1": {
+      "n_tasks_present": 15,
+      "n_runs_total": 15,
+      "iqm": 0.0579,
+      "iqm_ci95": [
+        0.0579,
+        0.0579
+      ],
+      "mean": 0.183,
+      "median": 0.0431,
+      "optimality_gap": 0.817,
+      "prob_ref_improves_over_this": 0.7889,
+      "find_rate": 0.3333,
+      "keep_retention_mean": 0.7121,
+      "keep_loss_lt50_rate": 0.2
+    },
+    "v12_no_bregman_pull": {
+      "n_tasks_present": 2,
+      "n_runs_total": 6,
+      "iqm": 0.0483,
+      "iqm_ci95": [
+        0.0473,
+        0.1629
+      ],
+      "mean": 0.0868,
+      "median": 0.0473,
+      "optimality_gap": 0.9132,
+      "prob_ref_improves_over_this": 0.75,
+      "find_rate": 0.1667,
+      "keep_retention_mean": 1.0,
+      "keep_loss_lt50_rate": 0.0
+    },
+    "v12_no_subspace_probes": {
+      "n_tasks_present": 1,
+      "n_runs_total": 3,
+      "iqm": 0.0625,
+      "iqm_ci95": [
+        0.0,
+        0.1875
+      ],
+      "mean": 0.0625,
+      "median": 0.0,
+      "optimality_gap": 0.9375,
+      "prob_ref_improves_over_this": 0.7778,
+      "find_rate": 0.0,
+      "keep_retention_mean": null,
+      "keep_loss_lt50_rate": null
+    },
+    "v12_td1": {
+      "n_tasks_present": 1,
+      "n_runs_total": 3,
+      "iqm": 0.1606,
+      "iqm_ci95": [
+        0.1114,
+        0.2522
+      ],
+      "mean": 0.1606,
+      "median": 0.1182,
+      "optimality_gap": 0.8394,
+      "prob_ref_improves_over_this": 0.6667,
+      "find_rate": 0.3333,
+      "keep_retention_mean": 1.0,
+      "keep_loss_lt50_rate": 0.0
+    }
+  },
+  "set_c_5_unseen_rliable": {
+    "v12_unified": {
+      "n_tasks_present": 5,
+      "n_runs_total": 11,
+      "iqm": 0.2855,
+      "iqm_ci95": [
+        0.2643,
+        0.3234
+      ],
+      "mean": 0.4427,
+      "median": 0.0802,
+      "optimality_gap": 0.6118,
+      "prob_ref_improves_over_this": null,
+      "find_rate": 0.3636,
+      "keep_retention_mean": 0.9844,
+      "keep_loss_lt50_rate": 0.0
+    },
+    "simbav2_sac_m_hist16_ar1": {
+      "n_tasks_present": 3,
+      "n_runs_total": 3,
+      "iqm": 0.2781,
+      "iqm_ci95": [
+        0.2781,
+        0.2781
+      ],
+      "mean": 0.2781,
+      "median": 0.0227,
+      "optimality_gap": 0.7219,
+      "prob_ref_improves_over_this": 0.8333,
+      "find_rate": 0.3333,
+      "keep_retention_mean": 0.9977,
+      "keep_loss_lt50_rate": 0.0
+    }
+  },
+  "all_35_combined_rliable": {
+    "v12_unified": {
+      "n_tasks_present": 33,
+      "n_runs_total": 56,
+      "iqm": 0.6229,
+      "iqm_ci95": [
+        0.5299,
+        0.7089
+      ],
+      "mean": 0.5785,
+      "median": 0.7041,
+      "optimality_gap": 0.4265,
+      "prob_ref_improves_over_this": null,
+      "find_rate": 0.6607,
+      "keep_retention_mean": 0.9638,
+      "keep_loss_lt50_rate": 0.027
+    },
+    "v11_unified": {
+      "n_tasks_present": 34,
+      "n_runs_total": 49,
+      "iqm": 0.7521,
+      "iqm_ci95": [
+        0.6871,
+        0.8099
+      ],
+      "mean": 0.6833,
+      "median": 0.7746,
+      "optimality_gap": 0.324,
+      "prob_ref_improves_over_this": 0.4108,
+      "find_rate": 0.8776,
+      "keep_retention_mean": 0.9102,
+      "keep_loss_lt50_rate": 0.0698
+    },
+    "v10_unified": {
+      "n_tasks_present": 24,
+      "n_runs_total": 55,
+      "iqm": 0.6654,
+      "iqm_ci95": [
+        0.6166,
+        0.717
+      ],
+      "mean": 0.6094,
+      "median": 0.7033,
+      "optimality_gap": 0.3906,
+      "prob_ref_improves_over_this": 0.4282,
+      "find_rate": 0.8182,
+      "keep_retention_mean": 0.928,
+      "keep_loss_lt50_rate": 0.0444
+    },
+    "simbav2_sac_m_hist16_ar1": {
+      "n_tasks_present": 23,
+      "n_runs_total": 23,
+      "iqm": 0.1702,
+      "iqm_ci95": [
+        0.1702,
+        0.1702
+      ],
+      "mean": 0.2754,
+      "median": 0.1045,
+      "optimality_gap": 0.7246,
+      "prob_ref_improves_over_this": 0.8188,
+      "find_rate": 0.4783,
+      "keep_retention_mean": 0.8675,
+      "keep_loss_lt50_rate": 0.0909
+    },
+    "v10_td1_matched": {
+      "n_tasks_present": 1,
+      "n_runs_total": 1,
+      "iqm": 0.9375,
+      "iqm_ci95": [
+        0.9375,
+        0.9375
+      ],
+      "mean": 0.9375,
+      "median": 0.9375,
+      "optimality_gap": 0.0625,
+      "prob_ref_improves_over_this": 1.0,
+      "find_rate": 1.0,
+      "keep_retention_mean": 0.9375,
+      "keep_loss_lt50_rate": 0.0
+    },
+    "v12_no_bregman_pull": {
+      "n_tasks_present": 4,
+      "n_runs_total": 12,
+      "iqm": 0.3586,
+      "iqm_ci95": [
+        0.1951,
+        0.5878
+      ],
+      "mean": 0.4526,
+      "median": 0.2879,
+      "optimality_gap": 0.5707,
+      "prob_ref_improves_over_this": 0.5694,
+      "find_rate": 0.5833,
+      "keep_retention_mean": 0.8587,
+      "keep_loss_lt50_rate": 0.1429
+    },
+    "v12_no_eval_ema": {
+      "n_tasks_present": 1,
+      "n_runs_total": 3,
+      "iqm": 0.6853,
+      "iqm_ci95": [
+        0.3953,
+        1.0433
+      ],
+      "mean": 0.6853,
+      "median": 0.6173,
+      "optimality_gap": 0.3291,
+      "prob_ref_improves_over_this": 0.6667,
+      "find_rate": 1.0,
+      "keep_retention_mean": 0.7229,
+      "keep_loss_lt50_rate": 0.0
+    },
+    "v12_no_mve": {
+      "n_tasks_present": 4,
+      "n_runs_total": 12,
+      "iqm": 0.6449,
+      "iqm_ci95": [
+        0.5523,
+        0.7618
+      ],
+      "mean": 0.6398,
+      "median": 0.6582,
+      "optimality_gap": 0.3635,
+      "prob_ref_improves_over_this": 0.4167,
+      "find_rate": 0.9167,
+      "keep_retention_mean": 0.9087,
+      "keep_loss_lt50_rate": 0.0
+    },
+    "v12_no_subspace_probes": {
+      "n_tasks_present": 3,
+      "n_runs_total": 9,
+      "iqm": 0.6191,
+      "iqm_ci95": [
+        0.4363,
+        0.8273
+      ],
+      "mean": 0.5845,
+      "median": 0.6785,
+      "optimality_gap": 0.437,
+      "prob_ref_improves_over_this": 0.5,
+      "find_rate": 0.6667,
+      "keep_retention_mean": 0.8476,
+      "keep_loss_lt50_rate": 0.1667
+    },
+    "v12_td1": {
+      "n_tasks_present": 4,
+      "n_runs_total": 12,
+      "iqm": 0.5069,
+      "iqm_ci95": [
+        0.3572,
+        0.5976
+      ],
+      "mean": 0.5137,
+      "median": 0.4524,
+      "optimality_gap": 0.4863,
+      "prob_ref_improves_over_this": 0.6389,
+      "find_rate": 0.8333,
+      "keep_retention_mean": 0.9178,
+      "keep_loss_lt50_rate": 0.0
+    }
+  },
+  "all_40_combined_rliable": {
+    "v12_unified": {
+      "n_tasks_present": 38,
+      "n_runs_total": 67,
+      "iqm": 0.5745,
+      "iqm_ci95": [
+        0.4946,
+        0.6508
+      ],
+      "mean": 0.5562,
+      "median": 0.5625,
+      "optimality_gap": 0.457,
+      "prob_ref_improves_over_this": null,
+      "find_rate": 0.6119,
+      "keep_retention_mean": 0.9658,
+      "keep_loss_lt50_rate": 0.0244
+    },
+    "v11_unified": {
+      "n_tasks_present": 34,
+      "n_runs_total": 49,
+      "iqm": 0.7521,
+      "iqm_ci95": [
+        0.6873,
+        0.8092
+      ],
+      "mean": 0.6833,
+      "median": 0.7746,
+      "optimality_gap": 0.324,
+      "prob_ref_improves_over_this": 0.4108,
+      "find_rate": 0.8776,
+      "keep_retention_mean": 0.9102,
+      "keep_loss_lt50_rate": 0.0698
+    },
+    "v10_unified": {
+      "n_tasks_present": 24,
+      "n_runs_total": 55,
+      "iqm": 0.6654,
+      "iqm_ci95": [
+        0.6155,
+        0.7188
+      ],
+      "mean": 0.6094,
+      "median": 0.7033,
+      "optimality_gap": 0.3906,
+      "prob_ref_improves_over_this": 0.4282,
+      "find_rate": 0.8182,
+      "keep_retention_mean": 0.928,
+      "keep_loss_lt50_rate": 0.0444
+    },
+    "simbav2_sac_m_hist16_ar1": {
+      "n_tasks_present": 26,
+      "n_runs_total": 26,
+      "iqm": 0.1607,
+      "iqm_ci95": [
+        0.1607,
+        0.1607
+      ],
+      "mean": 0.2757,
+      "median": 0.0907,
+      "optimality_gap": 0.7243,
+      "prob_ref_improves_over_this": 0.8205,
+      "find_rate": 0.4615,
+      "keep_retention_mean": 0.8783,
+      "keep_loss_lt50_rate": 0.0833
+    },
+    "v10_td1_matched": {
+      "n_tasks_present": 1,
+      "n_runs_total": 1,
+      "iqm": 0.9375,
+      "iqm_ci95": [
+        0.9375,
+        0.9375
+      ],
+      "mean": 0.9375,
+      "median": 0.9375,
+      "optimality_gap": 0.0625,
+      "prob_ref_improves_over_this": 1.0,
+      "find_rate": 1.0,
+      "keep_retention_mean": 0.9375,
+      "keep_loss_lt50_rate": 0.0
+    },
+    "v12_no_bregman_pull": {
+      "n_tasks_present": 4,
+      "n_runs_total": 12,
+      "iqm": 0.3586,
+      "iqm_ci95": [
+        0.1951,
+        0.5878
+      ],
+      "mean": 0.4526,
+      "median": 0.2879,
+      "optimality_gap": 0.5707,
+      "prob_ref_improves_over_this": 0.5694,
+      "find_rate": 0.5833,
+      "keep_retention_mean": 0.8587,
+      "keep_loss_lt50_rate": 0.1429
+    },
+    "v12_no_eval_ema": {
+      "n_tasks_present": 1,
+      "n_runs_total": 3,
+      "iqm": 0.6853,
+      "iqm_ci95": [
+        0.3953,
+        1.0433
+      ],
+      "mean": 0.6853,
+      "median": 0.6173,
+      "optimality_gap": 0.3291,
+      "prob_ref_improves_over_this": 0.6667,
+      "find_rate": 1.0,
+      "keep_retention_mean": 0.7229,
+      "keep_loss_lt50_rate": 0.0
+    },
+    "v12_no_mve": {
+      "n_tasks_present": 4,
+      "n_runs_total": 12,
+      "iqm": 0.6449,
+      "iqm_ci95": [
+        0.553,
+        0.7718
+      ],
+      "mean": 0.6398,
+      "median": 0.6582,
+      "optimality_gap": 0.3635,
+      "prob_ref_improves_over_this": 0.4167,
+      "find_rate": 0.9167,
+      "keep_retention_mean": 0.9087,
+      "keep_loss_lt50_rate": 0.0
+    },
+    "v12_no_subspace_probes": {
+      "n_tasks_present": 3,
+      "n_runs_total": 9,
+      "iqm": 0.6191,
+      "iqm_ci95": [
+        0.4363,
+        0.8273
+      ],
+      "mean": 0.5845,
+      "median": 0.6785,
+      "optimality_gap": 0.437,
+      "prob_ref_improves_over_this": 0.5,
+      "find_rate": 0.6667,
+      "keep_retention_mean": 0.8476,
+      "keep_loss_lt50_rate": 0.1667
+    },
+    "v12_td1": {
+      "n_tasks_present": 4,
+      "n_runs_total": 12,
+      "iqm": 0.5069,
+      "iqm_ci95": [
+        0.3693,
+        0.5977
+      ],
+      "mean": 0.5137,
+      "median": 0.4524,
+      "optimality_gap": 0.4863,
+      "prob_ref_improves_over_this": 0.6389,
+      "find_rate": 0.8333,
+      "keep_retention_mean": 0.9178,
+      "keep_loss_lt50_rate": 0.0
+    }
+  }
+}
